@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -90,6 +91,59 @@ func (cc *Controller) AuthAccount(permissions ...string) gin.HandlerFunc {
 		}
 
 		c.Next()
+	}
+}
+
+// AuthAccountParam requires the X-Spinnaker-User header and verifies, via Fiat,
+// that the user holds the given permissions on the account named by the URL
+// parameter. Unlike AuthAccount it never falls through when the user or the
+// account is missing from the Fiat response.
+func (cc *Controller) AuthAccountParam(param string, permissions ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.GetHeader(headerSpinnakerUser)
+		account := c.Param(param)
+
+		if user == "" {
+			clouddriver.Error(c, http.StatusUnauthorized, errors.New("missing required header X-Spinnaker-User"))
+			c.Abort()
+
+			return
+		}
+
+		if account == "" {
+			clouddriver.Error(c, http.StatusBadRequest, fmt.Errorf("missing required path parameter %s", param))
+			c.Abort()
+
+			return
+		}
+
+		authResp, err := cc.FiatClient.Authorize(user)
+		if err != nil {
+			clouddriver.Error(c, http.StatusUnauthorized, err)
+			c.Abort()
+
+			return
+		}
+
+		for _, auth := range authResp.Accounts {
+			if auth.Name != account {
+				continue
+			}
+			for _, p := range permissions {
+				if !find(auth.Authorizations, p) {
+					clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
+					c.Abort()
+
+					return
+				}
+			}
+			c.Next()
+
+			return
+		}
+
+		clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, strings.Join(permissions, ",")))
+		c.Abort()
 	}
 }
 

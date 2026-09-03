@@ -148,6 +148,7 @@ func (s *Server) Setup() {
 		c := &v1.Controller{
 			Controller: s.c,
 		}
+		mc := &middleware.Controller{Controller: s.c}
 		api := s.e.Group("/v1")
 		// Providers endpoint for kubernetes.
 		api.GET("/kubernetes/providers", c.ListKubernetesProvider)
@@ -156,7 +157,7 @@ func (s *Server) Setup() {
 		api.PUT("/kubernetes/providers", c.CreateOrReplaceKubernetesProvider)
 		api.DELETE("/kubernetes/providers/:name", c.DeleteKubernetesProvider)
 		// Resources endpoint for kubernetes.
-		api.PUT("/kubernetes/providers/:name/resources", c.LoadKubernetesResources)
-		api.DELETE("/kubernetes/providers/:name/resources", c.DeleteKubernetesResources)
+		api.PUT("/kubernetes/providers/:name/resources", mc.AuthAccountParam("name", "WRITE"), c.LoadKubernetesResources)
+		api.DELETE("/kubernetes/providers/:name/resources", mc.AuthAccountParam("name", "WRITE"), c.DeleteKubernetesResources)
 	}
 }
