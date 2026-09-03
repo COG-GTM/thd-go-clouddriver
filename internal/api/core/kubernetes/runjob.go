@@ -28,6 +28,12 @@ func (cc *Controller) RunJob(c *gin.Context, rj RunJobRequest) {
 		return
 	}
 
+	err = provider.ValidateKindStatus(u.GetKind())
+	if err != nil {
+		clouddriver.Error(c, http.StatusBadRequest, err)
+		return
+	}
+
 	namespace := ""
 
 	// Preserve backwards compatibility

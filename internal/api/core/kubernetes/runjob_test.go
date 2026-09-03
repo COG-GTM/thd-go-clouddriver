@@ -118,6 +118,26 @@ var _ = Describe("RunJob", func() {
 			Expect(name).To(HavePrefix("test-"))
 			Expect(name).To(HaveLen(10))
 		})
+
+		When("the manifest is a cluster-scoped kind", func() {
+			BeforeEach(func() {
+				runJobRequest.Manifest = map[string]interface{}{
+					"apiVersion": "rbac.authorization.k8s.io/v1",
+					"kind":       "ClusterRoleBinding",
+					"metadata": map[string]interface{}{
+						"name":      "test-crb",
+						"namespace": "provider-namespace",
+					},
+				}
+			})
+
+			It("fails without applying the manifest", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusBadRequest))
+				Expect(c.Errors.Last().Error()).To(Equal("namespace-scoped account not allowed to access cluster-scoped kind: 'ClusterRoleBinding'"))
+				Expect(fakeKubeClient.ApplyCallCount()).To(BeZero())
+				Expect(fakeKubeClient.ReplaceCallCount()).To(BeZero())
+			})
+		})
 	})
 
 	When("Using a multiple namespace-scoped provider", func() {
