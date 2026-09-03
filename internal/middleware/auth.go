@@ -38,7 +38,7 @@ func (cc *Controller) AuthApplication(permissions ...string) gin.HandlerFunc {
 		}
 
 		if app == "" {
-			clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied - application not specified"))
+			clouddriver.Error(c, http.StatusForbidden, errors.New("access denied - application not specified"))
 			c.Abort()
 
 			return
@@ -52,34 +52,23 @@ func (cc *Controller) AuthApplication(permissions ...string) gin.HandlerFunc {
 			return
 		}
 
-		found := false
 		for _, auth := range authResp.Applications {
 			if auth.Name == app {
-				found = true
-				for _, p := range permissions {
-					found := find(auth.Authorizations, p)
-					if !found {
-						clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to application %s - required authorization: %s", app, p))
-						c.Abort()
+				if err := requirePermissions("application", app, auth.Authorizations, permissions); err != nil {
+					clouddriver.Error(c, http.StatusForbidden, err)
+					c.Abort()
 
-						return
-					}
+					return
 				}
+
+				c.Next()
+
+				return
 			}
 		}
 
-		if !found {
-			if len(permissions) > 0 {
-				clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to application %s - required authorization: %s", app, permissions[0]))
-			} else {
-				clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to application %s", app))
-			}
-			c.Abort()
-
-			return
-		}
-
-		c.Next()
+		clouddriver.Error(c, http.StatusForbidden, accessDenied("application", app, permissions))
+		c.Abort()
 	}
 }
 
@@ -96,7 +85,7 @@ func (cc *Controller) AuthAccount(permissions ...string) gin.HandlerFunc {
 		}
 
 		if account == "" {
-			clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied - account not specified"))
+			clouddriver.Error(c, http.StatusForbidden, errors.New("access denied - account not specified"))
 			c.Abort()
 
 			return
@@ -110,28 +99,8 @@ func (cc *Controller) AuthAccount(permissions ...string) gin.HandlerFunc {
 			return
 		}
 
-		found := false
-		for _, auth := range authResp.Accounts {
-			if auth.Name == account {
-				found = true
-				for _, p := range permissions {
-					found := find(auth.Authorizations, p)
-					if !found {
-						clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
-						c.Abort()
-
-						return
-					}
-				}
-			}
-		}
-
-		if !found {
-			if len(permissions) > 0 {
-				clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, permissions[0]))
-			} else {
-				clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s", account))
-			}
+		if err := authorizeAccount(authResp.Accounts, account, permissions); err != nil {
+			clouddriver.Error(c, http.StatusForbidden, err)
 			c.Abort()
 
 			return
@@ -173,12 +142,14 @@ func (cc *Controller) AuthOps(permissions ...string) gin.HandlerFunc {
 
 				return
 			}
+
 			if account == "" {
 				clouddriver.Error(c, http.StatusBadRequest, fmt.Errorf("kubernetes operation at index %d is missing an account", i))
 				c.Abort()
 
 				return
 			}
+
 			accounts = appendAccount(accounts, account)
 		}
 
@@ -199,28 +170,11 @@ func (cc *Controller) AuthOps(permissions ...string) gin.HandlerFunc {
 
 		// For each account in the request, verify user have required permissions to it.
 		for _, account := range accounts {
-			for _, p := range permissions {
-				permitted := false
-				// See if the account is in the fiat response.
-				for _, auth := range authResp.Accounts {
-					if auth.Name == account {
-						// Check if user has required permission to account.
-						permitted = find(auth.Authorizations, p)
-						if !permitted {
-							clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
-							c.Abort()
+			if err := authorizeAccount(authResp.Accounts, account, permissions); err != nil {
+				clouddriver.Error(c, http.StatusForbidden, err)
+				c.Abort()
 
-							return
-						}
-					}
-				}
-				// User doesn't have any permission to account.
-				if !permitted {
-					clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
-					c.Abort()
-
-					return
-				}
+				return
 			}
 		}
 
@@ -228,34 +182,73 @@ func (cc *Controller) AuthOps(permissions ...string) gin.HandlerFunc {
 	}
 }
 
+// authorizeAccount returns an error unless the account is present in the
+// Fiat response and grants every required permission.
+func authorizeAccount(accountsAuth []fiat.Account, account string, permissions []string) error {
+	for _, auth := range accountsAuth {
+		if auth.Name == account {
+			return requirePermissions("account", account, auth.Authorizations, permissions)
+		}
+	}
+
+	return accessDenied("account", account, permissions)
+}
+
+func requirePermissions(kind, name string, authorizations, permissions []string) error {
+	for _, p := range permissions {
+		if !find(authorizations, p) {
+			return fmt.Errorf("access denied to %s %s - required authorization: %s", kind, name, p)
+		}
+	}
+
+	return nil
+}
+
+func accessDenied(kind, name string, permissions []string) error {
+	if len(permissions) > 0 {
+		return fmt.Errorf("access denied to %s %s - required authorization: %s", kind, name, permissions[0])
+	}
+
+	return fmt.Errorf("access denied to %s %s", kind, name)
+}
+
 func operationAccount(req kubernetes.Operation) (account string, recognized bool) {
 	if req.DeployManifest != nil {
 		return req.DeployManifest.Account, true
 	}
+
 	if req.DeleteManifest != nil {
 		return req.DeleteManifest.Account, true
 	}
+
 	if req.DisableManifest != nil {
 		return req.DisableManifest.Account, true
 	}
+
 	if req.EnableManifest != nil {
 		return req.EnableManifest.Account, true
 	}
+
 	if req.ScaleManifest != nil {
 		return req.ScaleManifest.Account, true
 	}
+
 	if req.CleanupArtifacts != nil {
 		return req.CleanupArtifacts.Account, true
 	}
+
 	if req.RollingRestartManifest != nil {
 		return req.RollingRestartManifest.Account, true
 	}
+
 	if req.RunJob != nil {
 		return req.RunJob.Account, true
 	}
+
 	if req.UndoRolloutManifest != nil {
 		return req.UndoRolloutManifest.Account, true
 	}
+
 	if req.PatchManifest != nil {
 		return req.PatchManifest.Account, true
 	}
