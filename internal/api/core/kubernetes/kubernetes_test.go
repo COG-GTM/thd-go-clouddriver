@@ -42,6 +42,7 @@ var (
 
 func setup() {
 	gin.SetMode(gin.ReleaseMode)
+	kubernetes.SetAllowedHosts([]string{"localhost", "test-host"})
 
 	var providerNamespace = "provider-namespace"
 	var providerNamespace2 = "provider-namespace-2"
@@ -51,21 +52,21 @@ func setup() {
 
 	clusterScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://localhost",
 		CAData:     "",
 		Namespaces: nil,
 	}
 
 	namespaceScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://localhost",
 		CAData:     "",
 		Namespaces: []string{providerNamespace},
 	}
 
 	multipleNamespaceScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://localhost",
 		CAData:     "",
 		Namespaces: []string{providerNamespace, providerNamespace2},
 	}

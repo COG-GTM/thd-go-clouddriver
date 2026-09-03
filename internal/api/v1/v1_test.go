@@ -40,6 +40,8 @@ var (
 )
 
 func setup() {
+	kubernetes.SetAllowedHosts([]string{"test-host", "test-host1", "test-host2", "test-host3", "localhost", "host1", "host2"})
+
 	// Setup fake clients.
 	fakeSQLClient = &sqlfakes.FakeClient{}
 	fakeArcadeClient = &arcadefakes.FakeClient{}
@@ -47,7 +49,7 @@ func setup() {
 
 	fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 		Name:   "test-account",
-		Host:   "http://localhost",
+		Host:   "https://localhost",
 		CAData: "",
 	}, nil)
 

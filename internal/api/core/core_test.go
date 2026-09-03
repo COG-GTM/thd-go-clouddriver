@@ -56,11 +56,13 @@ var (
 )
 
 func setup() {
+	kubernetes.SetAllowedHosts([]string{"test-host", "test-host1", "test-host2", "test-host3", "localhost", "host1", "host2"})
+
 	// Setup fakes.
 	fakeSQLClient = &sqlfakes.FakeClient{}
 	fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 		Name:   "test-account",
-		Host:   "http://localhost",
+		Host:   "https://localhost",
 		CAData: "",
 	}, nil)
 	fakeSQLClient.ListKubernetesResourcesByTaskIDReturns([]kubernetes.Resource{
@@ -74,22 +76,22 @@ func setup() {
 	fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 		{
 			Name:   "account1",
-			Host:   "http://localhost",
+			Host:   "https://localhost",
 			CAData: "",
 		},
 		{
 			Name:   "account2",
-			Host:   "http://localhost",
+			Host:   "https://localhost",
 			CAData: "",
 		},
 		{
 			Name:   "account3",
-			Host:   "http://localhost",
+			Host:   "https://localhost",
 			CAData: "",
 		},
 		{
 			Name:   "account4",
-			Host:   "http://localhost",
+			Host:   "https://localhost",
 			CAData: "",
 		},
 	}, nil)

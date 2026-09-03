@@ -227,6 +227,35 @@ var _ = Describe("Credential", func() {
 				})
 			})
 
+			When("a provider host is not allowed", func() {
+				BeforeEach(func() {
+					fakeSQLClient.ListKubernetesProvidersAndPermissionsReturns([]kubernetes.Provider{
+						{
+							Name:        "attacker-provider",
+							Host:        "https://attacker.example.com",
+							CAData:      "dGVzdAo=",
+							BearerToken: "some.bearer.token",
+							Permissions: kubernetes.ProviderPermissions{
+								Read:  []string{"gg_test"},
+								Write: []string{"gg_test"},
+							},
+						},
+					}, nil)
+				})
+
+				It("does not list namespaces or create a kube client", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusOK))
+					Expect(fakeKubeController.NewClientCallCount()).To(BeZero())
+
+					actual, readErr := io.ReadAll(res.Body)
+					Expect(readErr).ToNot(HaveOccurred())
+					var credentials []clouddriver.Credentials
+					Expect(json.Unmarshal(actual, &credentials)).To(Succeed())
+					Expect(credentials).To(HaveLen(1))
+					Expect(credentials[0].Namespaces).To(BeEmpty())
+				})
+			})
+
 			When("listing namespaces returns an error", func() {
 				BeforeEach(func() {
 					fakeKubeClient.ListByGVRWithContextReturns(nil, errors.New("error listing"))
@@ -272,11 +301,14 @@ var _ = Describe("Credential", func() {
 				BeforeEach(func() {
 					// Generate 1000 providers.
 					providers := []kubernetes.Provider{}
+					allowedHosts := make([]string, 0, 100)
 					for i := 0; i < 100; i++ {
 						i := i
+						host := fmt.Sprintf("host-%d", i)
+						allowedHosts = append(allowedHosts, host)
 						p := kubernetes.Provider{
 							Name:        fmt.Sprintf("provider-%d", i),
-							Host:        fmt.Sprintf("host-%d", i),
+							Host:        host,
 							CAData:      "dGVzdAo=",
 							BearerToken: "some.bearer.token",
 							Permissions: kubernetes.ProviderPermissions{
@@ -290,6 +322,7 @@ var _ = Describe("Credential", func() {
 						}
 						providers = append(providers, p)
 					}
+					kubernetes.SetAllowedHosts(allowedHosts)
 					// Generate 1000 namespaces.
 					namespaces := []unstructured.Unstructured{}
 					for i := 0; i < 100; i++ {

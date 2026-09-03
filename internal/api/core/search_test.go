@@ -24,6 +24,7 @@ var _ = Describe("Search", func() {
 			accountsHeader = "account1"
 			provider := kubernetes.Provider{
 				Name: "account1",
+				Host: "test-host",
 			}
 			fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{provider}, nil)
 		})
@@ -134,6 +135,7 @@ var _ = Describe("Search", func() {
 			BeforeEach(func() {
 				d := "default"
 				provider.Name = "account1"
+				provider.Host = "test-host"
 				provider.Namespaces = []string{d}
 				fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{provider}, nil)
 			})
@@ -186,12 +188,15 @@ var _ = Describe("Search", func() {
 				providers := []kubernetes.Provider{
 					{
 						Name: "account1",
+						Host: "test-host",
 					},
 					{
 						Name: "account2",
+						Host: "test-host",
 					},
 					{
 						Name: "account3",
+						Host: "test-host",
 					},
 				}
 				fakeSQLClient.ListKubernetesProvidersReturns(providers, nil)
@@ -207,11 +212,14 @@ var _ = Describe("Search", func() {
 			BeforeEach(func() {
 				// Generate 1000 providers.
 				providers := []kubernetes.Provider{}
+				allowedHosts := make([]string, 0, 1000)
 				for i := 0; i < 1000; i++ {
 					i := i
+					host := fmt.Sprintf("host-%d", i)
+					allowedHosts = append(allowedHosts, host)
 					p := kubernetes.Provider{
 						Name:        fmt.Sprintf("provider-%d", i),
-						Host:        fmt.Sprintf("host-%d", i),
+						Host:        host,
 						CAData:      "dGVzdAo=",
 						BearerToken: "some.bearer.token",
 						Permissions: kubernetes.ProviderPermissions{
@@ -225,6 +233,7 @@ var _ = Describe("Search", func() {
 					}
 					providers = append(providers, p)
 				}
+				kubernetes.SetAllowedHosts(allowedHosts)
 				for _, p := range providers {
 					accountsHeader = fmt.Sprintf("%s,%s", accountsHeader, p.Name)
 				}
