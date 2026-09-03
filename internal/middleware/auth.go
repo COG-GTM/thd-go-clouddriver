@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 const (
 	headerSpinnakerUser        = `X-Spinnaker-User`
 	headerSpinnakerApplication = `X-Spinnaker-Application`
+	permissionWrite            = `WRITE`
 )
 
 func (cc *Controller) AuthApplication(permissions ...string) gin.HandlerFunc {
@@ -93,11 +95,21 @@ func (cc *Controller) AuthAccount(permissions ...string) gin.HandlerFunc {
 	}
 }
 
+// AuthOps authorizes mutating Kubernetes operations. It fails closed: the
+// request must carry an X-Spinnaker-User header and the user must hold every
+// required permission on every account referenced in the payload. At least one
+// permission is required; if none is supplied WRITE is enforced.
 func (cc *Controller) AuthOps(permissions ...string) gin.HandlerFunc {
+	if len(permissions) == 0 {
+		permissions = []string{permissionWrite}
+	}
+
 	return func(c *gin.Context) {
 		user := c.GetHeader(headerSpinnakerUser)
 		if user == "" {
-			c.Next()
+			clouddriver.Error(c, http.StatusUnauthorized, errors.New("missing required header X-Spinnaker-User"))
+			c.Abort()
+
 			return
 		}
 

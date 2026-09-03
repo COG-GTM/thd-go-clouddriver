@@ -254,10 +254,32 @@ var _ = Describe("Auth", func() {
 				c.Request.Header.Del("X-Spinnaker-User")
 			})
 
-			It("calls c.Next", func() {
-				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+			It("returns status unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
+				Expect(c.Errors[0].Error()).To(Equal("missing required header X-Spinnaker-User"))
 				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
-				Expect(c.IsAborted()).To(BeFalse())
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("no permissions are supplied", func() {
+			BeforeEach(func() {
+				hf = middlewareController.AuthOps()
+				fakeResp := fiat.Response{}
+				fakeResp.Name = testUser
+				fakeResp.Accounts = []fiat.Account{
+					{
+						Name:           "test-cleanup-account",
+						Authorizations: []string{"READ"},
+					},
+				}
+				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+			})
+
+			It("requires WRITE and returns status Forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.Errors[0].Error()).To(Equal("access denied to account test-cleanup-account - required authorization: WRITE"))
+				Expect(c.IsAborted()).To(BeTrue())
 			})
 		})
 
