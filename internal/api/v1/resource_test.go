@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -42,6 +43,45 @@ var _ = Describe("Resource", func() {
 
 			It("returns internal server error", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+			})
+		})
+
+		When("the X-Spinnaker-User header is missing", func() {
+			BeforeEach(func() {
+				req.Header.Del("X-Spinnaker-User")
+			})
+
+			It("returns unauthorized without invoking resource operations", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusUnauthorized))
+				Expect(fakeSQLClient.DeleteKubernetesResourcesByAccountNameCallCount()).To(BeZero())
+				Expect(fakeKubeClient.DiscoverCallCount()).To(BeZero())
+			})
+		})
+
+		When("the user is not authorized for the account", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{
+					Accounts: []fiat.Account{{
+						Name:           "test-account",
+						Authorizations: []string{"READ"},
+					}},
+				}, nil)
+			})
+
+			It("returns forbidden without invoking resource operations", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusForbidden))
+				Expect(fakeSQLClient.DeleteKubernetesResourcesByAccountNameCallCount()).To(BeZero())
+				Expect(fakeKubeClient.DiscoverCallCount()).To(BeZero())
+			})
+		})
+
+		When("Fiat authorization errors", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{}, errors.New("error authorizing user"))
+			})
+
+			It("returns unauthorized", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusUnauthorized))
 			})
 		})
 
@@ -367,7 +407,7 @@ var _ = Describe("Resource", func() {
 	Describe("#DeleteKubernetesResources", func() {
 		BeforeEach(func() {
 			setup()
-			uri = svr.URL + "/v1/kubernetes/providers/test-name/resources"
+			uri = svr.URL + "/v1/kubernetes/providers/test-account/resources"
 			createRequest(http.MethodDelete)
 		})
 
@@ -387,6 +427,43 @@ var _ = Describe("Resource", func() {
 			It("returns an error", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 				validateResponse(payloadKubernetesProviderNotFound)
+			})
+		})
+
+		When("the X-Spinnaker-User header is missing", func() {
+			BeforeEach(func() {
+				req.Header.Del("X-Spinnaker-User")
+			})
+
+			It("returns unauthorized without invoking resource operations", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusUnauthorized))
+				Expect(fakeSQLClient.DeleteKubernetesResourcesByAccountNameCallCount()).To(BeZero())
+			})
+		})
+
+		When("the user is not authorized for the account", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{
+					Accounts: []fiat.Account{{
+						Name:           "test-account",
+						Authorizations: []string{"READ"},
+					}},
+				}, nil)
+			})
+
+			It("returns forbidden without invoking resource operations", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusForbidden))
+				Expect(fakeSQLClient.DeleteKubernetesResourcesByAccountNameCallCount()).To(BeZero())
+			})
+		})
+
+		When("Fiat authorization errors", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{}, errors.New("error authorizing user"))
+			})
+
+			It("returns unauthorized", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusUnauthorized))
 			})
 		})
 

@@ -227,6 +227,99 @@ var _ = Describe("Auth", func() {
 		})
 	})
 
+	Describe("#AuthAccountParam", func() {
+		BeforeEach(func() {
+			hf = middlewareController.AuthAccountParam("name", "WRITE")
+			c.Params = append(c.Params, gin.Param{
+				Key:   "name",
+				Value: testAccount,
+			})
+		})
+
+		JustBeforeEach(func() {
+			hf(c)
+		})
+
+		When("the user header is missing", func() {
+			BeforeEach(func() {
+				r.Header.Del("X-Spinnaker-User")
+			})
+
+			It("returns status unauthorized without calling Fiat", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the account parameter is missing", func() {
+			BeforeEach(func() {
+				c.Params = nil
+			})
+
+			It("returns status bad request without calling Fiat", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusBadRequest))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("Fiat authorization returns an error", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{}, errors.New("fake error"))
+			})
+
+			It("returns status unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
+				Expect(c.Errors[0].Error()).To(Equal("fake error"))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the account is absent from the Fiat response", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{}, nil)
+			})
+
+			It("returns status forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the account lacks the permission", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{
+					Accounts: []fiat.Account{{
+						Name:           testAccount,
+						Authorizations: []string{"READ"},
+					}},
+				}, nil)
+			})
+
+			It("returns status forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the account has the permission", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{
+					Accounts: []fiat.Account{{
+						Name:           testAccount,
+						Authorizations: []string{"WRITE"},
+					}},
+				}, nil)
+			})
+
+			It("returns status OK", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(c.IsAborted()).To(BeFalse())
+			})
+		})
+	})
+
 	Describe("#AuthOps", func() {
 		BeforeEach(func() {
 			c.Request, _ = http.NewRequest(http.MethodPost, "", io.NopCloser(bytes.NewReader([]byte(`[
