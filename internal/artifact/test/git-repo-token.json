@@ -1,5 +1,6 @@
 {
     "name": "ghe-spinnaker",
+    "baseURL": "https://github.com",
     "token": "fake-token",
     "types": [
       "git/repo"

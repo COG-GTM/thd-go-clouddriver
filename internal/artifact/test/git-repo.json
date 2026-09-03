@@ -1,5 +1,6 @@
 {
   "name": "github-spinnaker",
+  "baseURL": "https://github.com",
   "types": [
     "git/repo"
   ]

@@ -6,9 +6,11 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -250,10 +252,22 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 			branch = a.Version
 		}
 
-		url := fmt.Sprintf("%s/archive/%s.tar.gz", a.Reference, branch)
+		repositoryURL, err := url.Parse(a.Reference)
+		if err != nil || repositoryURL.Scheme == "" || repositoryURL.Host == "" {
+			clouddriver.Error(c, http.StatusBadRequest, fmt.Errorf("git/repo reference %s must be an absolute URL", a.Reference))
+			return
+		}
 
-		resp, err := gc.Get(url)
+		archiveURL := fmt.Sprintf("%s/archive/%s.tar.gz", a.Reference, branch)
+
+		resp, err := gc.Get(archiveURL)
 		if err != nil {
+			var notAllowed *artifact.URLNotAllowedError
+			if errors.As(err, &notAllowed) {
+				clouddriver.Error(c, http.StatusBadRequest, err)
+				return
+			}
+
 			clouddriver.Error(c, http.StatusInternalServerError, err)
 			return
 		}
@@ -377,6 +391,12 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 
 		resp, err := hc.Get(a.Reference)
 		if err != nil {
+			var notAllowed *artifact.URLNotAllowedError
+			if errors.As(err, &notAllowed) {
+				clouddriver.Error(c, http.StatusBadRequest, err)
+				return
+			}
+
 			clouddriver.Error(c, http.StatusInternalServerError, err)
 			return
 		}
