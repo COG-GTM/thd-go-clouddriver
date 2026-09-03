@@ -129,6 +129,7 @@ func (cc *Controller) AuthAccountParam(param string, permissions ...string) gin.
 			if auth.Name != account {
 				continue
 			}
+
 			for _, p := range permissions {
 				if !find(auth.Authorizations, p) {
 					clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
@@ -137,6 +138,7 @@ func (cc *Controller) AuthAccountParam(param string, permissions ...string) gin.
 					return
 				}
 			}
+
 			c.Next()
 
 			return
