@@ -227,6 +227,59 @@ var _ = Describe("Auth", func() {
 		})
 	})
 
+	Describe("#AuthAdmin", func() {
+		BeforeEach(func() {
+			hf = middlewareController.AuthAdmin()
+			fakeFiatClient.AuthorizeReturns(fiat.Response{Admin: true}, nil)
+		})
+
+		JustBeforeEach(func() {
+			hf(c)
+		})
+
+		When("user is empty", func() {
+			BeforeEach(func() {
+				r.Header.Del("X-Spinnaker-User")
+			})
+
+			It("returns status unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("fiatClient.Authorize returns an error", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{}, errors.New("fake error"))
+			})
+
+			It("returns status unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
+				Expect(c.Errors[0].Error()).To(Equal("fake error"))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the user is not an admin", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{Admin: false}, nil)
+			})
+
+			It("returns status forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the user is an admin", func() {
+			It("returns status OK", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(c.IsAborted()).To(BeFalse())
+			})
+		})
+	})
+
 	Describe("#AuthOps", func() {
 		BeforeEach(func() {
 			c.Request, _ = http.NewRequest(http.MethodPost, "", io.NopCloser(bytes.NewReader([]byte(`[

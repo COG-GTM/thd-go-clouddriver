@@ -11,6 +11,8 @@ import (
 	"github.com/homedepot/arcade/pkg/arcadefakes"
 	"github.com/homedepot/go-clouddriver/internal"
 	"github.com/homedepot/go-clouddriver/internal/api"
+	"github.com/homedepot/go-clouddriver/internal/fiat"
+	"github.com/homedepot/go-clouddriver/internal/fiat/fiatfakes"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes/kubernetesfakes"
 	"github.com/homedepot/go-clouddriver/internal/sql/sqlfakes"
@@ -27,6 +29,7 @@ var (
 	body               *bytes.Buffer
 	res                *http.Response
 	fakeSQLClient      *sqlfakes.FakeClient
+	fakeFiatClient     *fiatfakes.FakeClient
 	fakeArcadeClient   *arcadefakes.FakeClient
 	fakeKubeClient     *kubernetesfakes.FakeClient
 	fakeKubeController *kubernetesfakes.FakeController
@@ -42,8 +45,10 @@ var (
 func setup() {
 	// Setup fake clients.
 	fakeSQLClient = &sqlfakes.FakeClient{}
+	fakeFiatClient = &fiatfakes.FakeClient{}
 	fakeArcadeClient = &arcadefakes.FakeClient{}
 	fakeKubeClient = &kubernetesfakes.FakeClient{}
+	fakeFiatClient.AuthorizeReturns(fiat.Response{Admin: true}, nil)
 
 	fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 		Name:   "test-account",
@@ -64,6 +69,7 @@ func setup() {
 
 	c := &internal.Controller{
 		SQLClient:            fakeSQLClient,
+		FiatClient:           fakeFiatClient,
 		ArcadeClient:         fakeArcadeClient,
 		KubernetesController: fakeKubeController,
 	}
@@ -204,6 +210,7 @@ func teardown() {
 func createRequest(method string) {
 	req, _ = http.NewRequest(method, uri, io.NopCloser(body))
 	req.Header.Set("API-Key", "test")
+	req.Header.Set("X-Spinnaker-User", "test-user")
 }
 
 func doRequest() {
