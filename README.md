@@ -93,6 +93,7 @@ curl localhost:7002/credentials | jq
 | ---------------------------------- | :--------------------------------------------------------------: | ------------------------------------------------------------: | ------------: |
 | `ARCADE_API_KEY`                   | Needed to talk to [Arcade](https://github.com/billiford/arcade). |                                 Required for most operations. |               |
 | `ARTIFACTS_CREDENTIALS_CONFIG_DIR` |         Sets the directory for artifacts configuration.          | Optional. Leave unset to use OSS Clouddriver's Artifacts API. |               |
+| `KUBERNETES_PROVIDER_ALLOWED_HOSTS` | Comma-separated list of permitted Kubernetes API-server hostnames. | Required; wildcard entries such as `*.example.com` are supported. |               |
 | `KUBERNETES_USE_DISK_CACHE`        |  Stores Kubernetes API discovery on disk instead of in-memory.   |                                                               |       `false` |
 | `DB_HOST`                          |                Used to connect to MySQL database.                |             If not set will default to local SQLite database. |               |
 | `DB_NAME`                          |                Used to connect to MySQL database.                |             If not set will default to local SQLite database. |               |

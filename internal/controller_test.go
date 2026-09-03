@@ -35,6 +35,8 @@ var _ = Describe("Controller", func() {
 	)
 
 	BeforeEach(func() {
+		kubernetes.SetAllowedHosts([]string{"test-host", "test-host1", "test-host2"})
+
 		fakeSQLClient = &sqlfakes.FakeClient{}
 		fakeArcadeClient = &arcadefakes.FakeClient{}
 		fakeKubernetesController = &kubernetesfakes.FakeController{}
@@ -111,6 +113,7 @@ var _ = Describe("Controller", func() {
 		When("the ca data is bad", func() {
 			BeforeEach(func() {
 				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
+					Host:   "test-host",
 					CAData: "{}",
 				}, nil)
 			})
@@ -198,10 +201,12 @@ var _ = Describe("Controller", func() {
 				fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 					{
 						Name:   "test-name1",
+						Host:   "test-host1",
 						CAData: "{}",
 					},
 					{
 						Name:   "test-name2",
+						Host:   "test-host2",
 						CAData: "12341234",
 					},
 				}, nil)
@@ -314,6 +319,7 @@ var _ = Describe("Controller", func() {
 			BeforeEach(func() {
 				fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 					{
+						Host:   "test-host",
 						CAData: "{}",
 					},
 				}, nil)

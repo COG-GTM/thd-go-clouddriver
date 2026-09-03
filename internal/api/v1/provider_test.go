@@ -69,6 +69,42 @@ var _ = Describe("Provider", func() {
 			})
 		})
 
+		When("the provider host is not allowed", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(`{
+					"name": "test-name",
+					"host": "https://attacker.example.com",
+					"caData": "dGVzdC1jYS1kYXRhCg==",
+					"permissions": {"read": ["gg_test"], "write": ["gg_test"]}
+				}`))
+				createRequest(http.MethodPost)
+			})
+
+			It("returns status bad request", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				validateResponse(payloadErrorProviderHostNotAllowed)
+			})
+		})
+
+		When("the provider host uses HTTP", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(`{
+					"name": "test-name",
+					"host": "http://test-host",
+					"caData": "dGVzdC1jYS1kYXRhCg==",
+					"permissions": {"read": ["gg_test"], "write": ["gg_test"]}
+				}`))
+				createRequest(http.MethodPost)
+			})
+
+			It("returns status bad request", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				validateResponse(payloadErrorProviderHostHTTP)
+			})
+		})
+
 		When("the a write permission group is not a read permission group", func() {
 			BeforeEach(func() {
 				body = &bytes.Buffer{}
@@ -214,6 +250,42 @@ var _ = Describe("Provider", func() {
 			It("returns status bad request", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
 				validateResponse(payloadErrorGettingToken)
+			})
+		})
+
+		When("the provider host is not allowed", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(`{
+					"name": "test-name",
+					"host": "https://attacker.example.com",
+					"caData": "dGVzdC1jYS1kYXRhCg==",
+					"permissions": {"read": ["gg_test"], "write": ["gg_test"]}
+				}`))
+				createRequest(http.MethodPut)
+			})
+
+			It("returns status bad request", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				validateResponse(payloadErrorProviderHostNotAllowed)
+			})
+		})
+
+		When("the provider host uses HTTP", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(`{
+					"name": "test-name",
+					"host": "http://test-host",
+					"caData": "dGVzdC1jYS1kYXRhCg==",
+					"permissions": {"read": ["gg_test"], "write": ["gg_test"]}
+				}`))
+				createRequest(http.MethodPut)
+			})
+
+			It("returns status bad request", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				validateResponse(payloadErrorProviderHostHTTP)
 			})
 		})
 

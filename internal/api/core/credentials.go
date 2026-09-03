@@ -146,6 +146,11 @@ func (cc *Controller) listNamespaces(provider kubernetes.Provider,
 	defer wg.Done()
 	defer sendToNsChan(accountNamespacesCh, &provider.Name, &namespaces)
 
+	if err := provider.ValidateHost(); err != nil {
+		clouddriver.Log(fmt.Errorf("provider %s: %v", provider.Name, err))
+		return
+	}
+
 	cd, err := base64.StdEncoding.DecodeString(provider.CAData)
 	if err != nil {
 		clouddriver.Log(err)

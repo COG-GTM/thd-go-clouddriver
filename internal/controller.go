@@ -49,6 +49,10 @@ func (cc *Controller) KubernetesProviderWithTimeout(account string,
 		return nil, fmt.Errorf("internal: error getting kubernetes provider %s: %v", account, err)
 	}
 
+	if err := provider.ValidateHost(); err != nil {
+		return nil, fmt.Errorf("internal: invalid host for provider %s: %v", provider.Name, err)
+	}
+
 	// Decode the provider's CA data.
 	cd, err := base64.StdEncoding.DecodeString(provider.CAData)
 	if err != nil {
@@ -112,6 +116,11 @@ func (cc *Controller) KubernetesProvidersForAccountsWithTimeout(accounts []strin
 	for _, provider := range providers {
 		provider := provider
 		if !m[provider.Name] {
+			continue
+		}
+
+		if err := provider.ValidateHost(); err != nil {
+			clouddriver.Log(fmt.Errorf("internal: invalid host for provider %s: %v", provider.Name, err))
 			continue
 		}
 
@@ -180,6 +189,11 @@ func (cc *Controller) AllKubernetesProvidersWithTimeout(timeout time.Duration) (
 
 	for _, provider := range providers {
 		provider := provider
+		if err := provider.ValidateHost(); err != nil {
+			clouddriver.Log(fmt.Errorf("internal: invalid host for provider %s: %v", provider.Name, err))
+			continue
+		}
+
 		// Decode the provider's CA data.
 		cd, err := base64.StdEncoding.DecodeString(provider.CAData)
 		if err != nil {

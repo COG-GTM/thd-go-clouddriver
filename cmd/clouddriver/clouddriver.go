@@ -71,6 +71,13 @@ func setupFront50Client() front50.Client {
 	return front50.NewDefaultClient()
 }
 
+func setupAllowedProviderHosts() {
+	kubernetes.SetAllowedHosts(strings.Split(os.Getenv("KUBERNETES_PROVIDER_ALLOWED_HOSTS"), ","))
+	if len(kubernetes.AllowedHosts()) == 0 {
+		log.Println("[CLOUDDRIVER] WARNING: KUBERNETES_PROVIDER_ALLOWED_HOSTS not set; all kubernetes provider hosts will be rejected")
+	}
+}
+
 func init() {
 	// Setup metrics.
 	p := ginprometheus.NewPrometheus("clouddriver")
@@ -117,6 +124,7 @@ func init() {
 		kubernetes.UseDiskCache()
 	}
 
+	setupAllowedProviderHosts()
 	server.Setup()
 }
 

@@ -167,6 +167,7 @@ func (cc *Controller) CreateOrReplaceKubernetesProvider(c *gin.Context) {
 
 // validates verifies the provider's data.  Validations performed:
 // - the CAData is base64 encoded
+// - the Host is an allowed HTTPS endpoint
 // - the TokenProvider is known/supported by arcade
 // - every Permissions.Write entry exists in Permissions.Read
 // - Read permissions are not empty
@@ -174,6 +175,10 @@ func (cc *Controller) validate(p kubernetes.Provider) error {
 	_, err := base64.StdEncoding.DecodeString(p.CAData)
 	if err != nil {
 		return fmt.Errorf("error decoding base64 CA data: %s", err.Error())
+	}
+
+	if err := p.ValidateHost(); err != nil {
+		return err
 	}
 
 	_, err = cc.ArcadeClient.Token(p.TokenProvider)

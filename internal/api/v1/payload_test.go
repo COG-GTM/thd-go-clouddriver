@@ -135,6 +135,14 @@ const payloadErrorGettingToken = `{
 					"error": "error getting token: unsupported token provider"
 				}`
 
+const payloadErrorProviderHostNotAllowed = `{
+            "error": "provider host \"https://attacker.example.com\" is not in the allowed hosts list"
+          }`
+
+const payloadErrorProviderHostHTTP = `{
+            "error": "provider host must use https"
+          }`
+
 const payloadErrorMissingReadGroup = `{
 					"error": "error in permissions: write group 'gg_test2' must be included as a read group"
 				}`
