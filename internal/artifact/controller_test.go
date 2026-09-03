@@ -1,6 +1,8 @@
 package artifact_test
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"github.com/homedepot/go-clouddriver/internal/helm"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/ghttp"
 )
 
 var _ = Describe("Controller", func() {
@@ -175,6 +178,52 @@ var _ = Describe("Controller", func() {
 			})
 		})
 
+		When("a git/repo artifact does not set the baseURL", func() {
+			var tmpDir string
+
+			BeforeEach(func() {
+				tmpDir, err = os.MkdirTemp("", "artifact-credentials")
+				Expect(err).To(BeNil())
+				err = os.WriteFile(tmpDir+"/credential.json", []byte(`{
+					"name": "git-repo",
+					"types": ["git/repo"]
+				}`), 0600)
+				Expect(err).To(BeNil())
+				dir = tmpDir
+			})
+
+			AfterEach(func() {
+				Expect(os.RemoveAll(tmpDir)).To(Succeed())
+			})
+
+			It("returns an error", func() {
+				Expect(err).To(MatchError(`git/repo git-repo missing required "baseURL" attribute`))
+			})
+		})
+
+		When("an http/file artifact does not set the baseURL", func() {
+			var tmpDir string
+
+			BeforeEach(func() {
+				tmpDir, err = os.MkdirTemp("", "artifact-credentials")
+				Expect(err).To(BeNil())
+				err = os.WriteFile(tmpDir+"/credential.json", []byte(`{
+					"name": "http-file",
+					"types": ["http/file"]
+				}`), 0600)
+				Expect(err).To(BeNil())
+				dir = tmpDir
+			})
+
+			AfterEach(func() {
+				Expect(os.RemoveAll(tmpDir)).To(Succeed())
+			})
+
+			It("returns an error", func() {
+				Expect(err).To(MatchError(`http/file http-file missing required "baseURL" attribute`))
+			})
+		})
+
 		When("a type helm/chart is missing the repository attribute", func() {
 			var tmpFile *os.File
 
@@ -224,7 +273,13 @@ var _ = Describe("Controller", func() {
 				for _, ac := range artifactCredentials {
 					Expect(ac.Repository).To(BeEmpty())
 					Expect(ac.Token).To(BeEmpty())
-					Expect(ac.BaseURL).To(BeEmpty())
+					if ac.Name == "github-spinnaker" || ac.Name == "ghe-spinnaker" {
+						Expect(ac.BaseURL).To(Equal("https://github.com"))
+					} else if ac.Name == "http" {
+						Expect(ac.BaseURL).To(Equal("https://example.com/files"))
+					} else {
+						Expect(ac.BaseURL).To(BeEmpty())
+					}
 				}
 			})
 		})
@@ -413,6 +468,98 @@ var _ = Describe("Controller", func() {
 				Expect(err).To(BeNil())
 				Expect(httpClient).ToNot(BeNil())
 			})
+		})
+	})
+
+	Describe("restricted artifact clients", func() {
+		BeforeEach(func() {
+			cc, err = NewCredentialsController(dir)
+			Expect(err).To(BeNil())
+		})
+
+		When("a configured client receives a URL outside its base URL", func() {
+			It("rejects the git/repo URL", func() {
+				client, err := cc.GitRepoClientForAccountName("ghe-spinnaker")
+				Expect(err).To(BeNil())
+
+				_, err = client.Get("https://evil.example/x")
+				var notAllowed *URLNotAllowedError
+				Expect(errors.As(err, &notAllowed)).To(BeTrue())
+			})
+
+			It("rejects the http/file URL", func() {
+				client, err := cc.HTTPClientForAccountName("http")
+				Expect(err).To(BeNil())
+
+				_, err = client.Get("https://evil.example/x")
+				var notAllowed *URLNotAllowedError
+				Expect(errors.As(err, &notAllowed)).To(BeTrue())
+			})
+		})
+
+		It("allows http/file URLs under the configured path and rejects redirects outside it", func() {
+			server := ghttp.NewServer()
+			defer server.Close()
+
+			tmpDir, err := os.MkdirTemp("", "artifact-credentials")
+			Expect(err).To(BeNil())
+			defer os.RemoveAll(tmpDir)
+
+			err = os.WriteFile(tmpDir+"/credential.json", []byte(fmt.Sprintf(`{
+				"name": "http-file",
+				"baseURL": %q,
+				"types": ["http/file"]
+			}`, server.URL()+"/files")), 0600)
+			Expect(err).To(BeNil())
+
+			controller, err := NewCredentialsController(tmpDir)
+			Expect(err).To(BeNil())
+			client, err := controller.HTTPClientForAccountName("http-file")
+			Expect(err).To(BeNil())
+
+			server.AppendHandlers(
+				ghttp.CombineHandlers(
+					ghttp.VerifyRequest(http.MethodGet, "/files/a"),
+					ghttp.RespondWith(http.StatusOK, "ok"),
+				),
+				ghttp.CombineHandlers(
+					ghttp.VerifyRequest(http.MethodGet, "/files/r"),
+					http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().Set("Location", "http://127.0.0.1:1/x")
+						w.WriteHeader(http.StatusFound)
+					}),
+				),
+			)
+
+			resp, err := client.Get(server.URL() + "/files/a")
+			Expect(err).To(BeNil())
+			Expect(resp.StatusCode).To(Equal(http.StatusOK))
+			Expect(resp.Body.Close()).To(Succeed())
+
+			_, err = client.Get(server.URL() + "/other")
+			var notAllowed *URLNotAllowedError
+			Expect(errors.As(err, &notAllowed)).To(BeTrue())
+
+			_, err = client.Get(server.URL() + "/files/r")
+			Expect(errors.As(err, &notAllowed)).To(BeTrue())
+		})
+
+		It("sends a git/repo token only for an in-base URL", func() {
+			server := ghttp.NewServer()
+			defer server.Close()
+
+			client, err := NewRestrictedClient(server.URL(), "fake-token")
+			Expect(err).To(BeNil())
+			server.AppendHandlers(ghttp.CombineHandlers(
+				ghttp.VerifyRequest(http.MethodGet, "/repo"),
+				ghttp.VerifyHeaderKV("Authorization", "Bearer fake-token"),
+				ghttp.RespondWith(http.StatusOK, "ok"),
+			))
+
+			resp, err := client.Get(server.URL() + "/repo")
+			Expect(err).To(BeNil())
+			Expect(resp.StatusCode).To(Equal(http.StatusOK))
+			Expect(resp.Body.Close()).To(Succeed())
 		})
 	})
 })

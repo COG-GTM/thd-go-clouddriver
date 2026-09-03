@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,91 @@ import (
 )
 
 type Type string
+
+type URLNotAllowedError struct {
+	URL     string
+	BaseURL string
+}
+
+func (e *URLNotAllowedError) Error() string {
+	return fmt.Sprintf("url %s is not under configured base URL %s", e.URL, e.BaseURL)
+}
+
+type restrictedTransport struct {
+	base *url.URL
+	next http.RoundTripper
+}
+
+func (t *restrictedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := t.base
+	requestURL := req.URL
+	allowed := base != nil && requestURL != nil &&
+		strings.EqualFold(requestURL.Scheme, base.Scheme) &&
+		strings.EqualFold(requestURL.Hostname(), base.Hostname()) &&
+		effectivePort(requestURL) == effectivePort(base) &&
+		requestURL.User == nil &&
+		allowedPath(base, requestURL)
+	if !allowed {
+		urlString := ""
+		if requestURL != nil {
+			urlString = requestURL.String()
+		}
+		baseString := ""
+		if base != nil {
+			baseString = base.String()
+		}
+
+		return nil, &URLNotAllowedError{URL: urlString, BaseURL: baseString}
+	}
+
+	next := t.next
+	if next == nil {
+		next = http.DefaultTransport
+	}
+
+	return next.RoundTrip(req)
+}
+
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	default:
+		return ""
+	}
+}
+
+func allowedPath(base, requestURL *url.URL) bool {
+	basePath := base.EscapedPath()
+	requestPath := requestURL.EscapedPath()
+	if hasDotDotSegment(basePath) || hasDotDotSegment(requestPath) {
+		return false
+	}
+
+	if basePath == "" || basePath == "/" {
+		return true
+	}
+
+	baseDirectory := strings.TrimSuffix(basePath, "/") + "/"
+	return requestPath == strings.TrimSuffix(basePath, "/") || strings.HasPrefix(requestPath, baseDirectory)
+}
+
+func hasDotDotSegment(path string) bool {
+	for _, segment := range strings.Split(path, "/") {
+		unescaped, err := url.PathUnescape(segment)
+		if err == nil && unescaped == ".." {
+			return true
+		}
+	}
+
+	return false
+}
 
 const (
 	TypeHelmChart               Type = "helm/chart"
@@ -52,7 +138,7 @@ type Credentials struct {
 	Repository string `json:"repository,omitempty"`
 	Username   string `json:"username,omitempty"`
 	Password   string `json:"password,omitempty"`
-	// Github config.
+	// Github, git/repo and http/file config.
 	BaseURL    string `json:"baseURL,omitempty"`
 	Token      string `json:"token,omitempty"`
 	Enterprise bool   `json:"enterprise,omitempty"`
@@ -163,19 +249,14 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 					}
 
 				case TypeGitRepo:
-					var tc *http.Client
-
-					if ac.Token != "" {
-						ctx := context.Background()
-						ts := oauth2.StaticTokenSource(
-							&oauth2.Token{AccessToken: ac.Token},
-						)
-						tc = oauth2.NewClient(ctx, ts)
-					} else {
-						tc = http.DefaultClient
+					if ac.BaseURL == "" {
+						return nil, fmt.Errorf("git/repo %s missing required \"baseURL\" attribute", ac.Name)
 					}
 
-					cc.gitRepoClients[ac.Name] = tc
+					cc.gitRepoClients[ac.Name], err = NewRestrictedClient(ac.BaseURL, ac.Token)
+					if err != nil {
+						return nil, err
+					}
 
 				case TypeHelmChart:
 					if ac.Repository == "" {
@@ -191,7 +272,14 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 					cc.helmClients[ac.Name] = helmClient
 
 				case TypeHTTPFile:
-					cc.httpClients[ac.Name] = http.DefaultClient
+					if ac.BaseURL == "" {
+						return nil, fmt.Errorf("http/file %s missing required \"baseURL\" attribute", ac.Name)
+					}
+
+					cc.httpClients[ac.Name], err = NewRestrictedClient(ac.BaseURL, "")
+					if err != nil {
+						return nil, err
+					}
 				}
 			}
 
@@ -200,6 +288,33 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 	}
 
 	return &cc, nil
+}
+
+func NewRestrictedClient(baseURL string, token string) (*http.Client, error) {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid baseURL %q: %w", baseURL, err)
+	}
+
+	if (!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, fmt.Errorf("invalid baseURL %q: must be an http or https URL without user info, query, or fragment", baseURL)
+	}
+
+	var next http.RoundTripper = http.DefaultTransport
+	if token != "" {
+		next = &oauth2.Transport{
+			Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}),
+			Base:   http.DefaultTransport,
+		}
+	}
+
+	return &http.Client{
+		Transport: &restrictedTransport{
+			base: u,
+			next: next,
+		},
+	}, nil
 }
 
 type credentialsController struct {

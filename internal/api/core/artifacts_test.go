@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/homedepot/go-clouddriver/internal/artifact"
 	"github.com/homedepot/go-clouddriver/internal/helm"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -562,6 +563,23 @@ var _ = Describe("Artifacts", func() {
 				})
 			})
 
+			When("the reference is not under the account's base URL", func() {
+				BeforeEach(func() {
+					client, err := artifact.NewRestrictedClient("https://allowed.example.com", "")
+					Expect(err).To(BeNil())
+					fakeArtifactCredentialsController.GitRepoClientForAccountNameReturns(client, nil)
+				})
+
+				It("returns a bad request", func() {
+					u := fakeFileServer.URL() + "/git-repo/archive/master.tar.gz"
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Error).To(HavePrefix("Bad Request"))
+					Expect(ce.Message).To(Equal(fmt.Sprintf(`Get "%s": url %s is not under configured base URL https://allowed.example.com`, u, u)))
+					Expect(ce.Status).To(Equal(http.StatusBadRequest))
+				})
+			})
+
 			When("the branch is set in the version", func() {
 				BeforeEach(func() {
 					body = &bytes.Buffer{}
@@ -706,6 +724,23 @@ var _ = Describe("Artifacts", func() {
 					Expect(ce.Error).To(HavePrefix("Internal Server Error"))
 					Expect(ce.Message).To(Equal(fmt.Sprintf(`Get "%s/hello": dial tcp %s: connect: connection refused`, url, addr)))
 					Expect(ce.Status).To(Equal(http.StatusInternalServerError))
+				})
+			})
+
+			When("the reference is not under the account's base URL", func() {
+				BeforeEach(func() {
+					client, err := artifact.NewRestrictedClient("https://allowed.example.com", "")
+					Expect(err).To(BeNil())
+					fakeArtifactCredentialsController.HTTPClientForAccountNameReturns(client, nil)
+				})
+
+				It("returns a bad request", func() {
+					u := fakeFileServer.URL() + "/hello"
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Error).To(HavePrefix("Bad Request"))
+					Expect(ce.Message).To(Equal(fmt.Sprintf(`Get "%s": url %s is not under configured base URL https://allowed.example.com`, u, u)))
+					Expect(ce.Status).To(Equal(http.StatusBadRequest))
 				})
 			})
 
