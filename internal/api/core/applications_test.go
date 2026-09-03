@@ -3650,6 +3650,67 @@ var _ = Describe("Application", func() {
 			})
 		})
 
+		When("kind is not a server group kind", func() {
+			BeforeEach(func() {
+				uri = svr.URL + "/applications/test-application/serverGroups/test-account/test-namespace/secret test-secret"
+				createRequest(http.MethodGet)
+			})
+
+			It("returns an error without getting the resource", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				ce := getClouddriverError()
+				Expect(ce.Error).To(HavePrefix("Bad Request"))
+				Expect(ce.Message).To(Equal("kind must be one of deployment, replicaSet, statefulSet, daemonSet, got: secret"))
+				Expect(ce.Status).To(Equal(http.StatusBadRequest))
+				Expect(fakeKubeClient.GetCallCount()).To(Equal(0))
+			})
+		})
+
+		When("the resource belongs to a different application", func() {
+			BeforeEach(func() {
+				fakeKubeClient.GetReturns(&unstructured.Unstructured{
+					Object: map[string]interface{}{
+						"kind": "ReplicaSet",
+						"metadata": map[string]interface{}{
+							"name": "test-rs1",
+							"annotations": map[string]interface{}{
+								"moniker.spinnaker.io/application": "wrong-application",
+							},
+						},
+					},
+				}, nil)
+			})
+
+			It("returns not found", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+				ce := getClouddriverError()
+				Expect(ce.Error).To(HavePrefix("Not Found"))
+				Expect(ce.Message).To(Equal("server group replicaSet test-rs1 not found for application test-application"))
+				Expect(ce.Status).To(Equal(http.StatusNotFound))
+			})
+		})
+
+		When("the resource has no application annotation", func() {
+			BeforeEach(func() {
+				fakeKubeClient.GetReturns(&unstructured.Unstructured{
+					Object: map[string]interface{}{
+						"kind": "ReplicaSet",
+						"metadata": map[string]interface{}{
+							"name": "test-rs1",
+						},
+					},
+				}, nil)
+			})
+
+			It("returns not found", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
+				ce := getClouddriverError()
+				Expect(ce.Error).To(HavePrefix("Not Found"))
+				Expect(ce.Message).To(Equal("server group replicaSet test-rs1 not found for application test-application"))
+				Expect(ce.Status).To(Equal(http.StatusNotFound))
+			})
+		})
+
 		When("getting the provider returns an error", func() {
 			BeforeEach(func() {
 				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{}, errors.New("error getting provider"))
