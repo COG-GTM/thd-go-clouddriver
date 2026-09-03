@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	// . "github.com/homedepot/go-clouddriver/internal/api/v1"
+	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	"gorm.io/gorm"
 
@@ -14,6 +15,74 @@ import (
 )
 
 var _ = Describe("Provider", func() {
+	Describe("authorization", func() {
+		When("listing providers without a user header", func() {
+			BeforeEach(func() {
+				setup()
+				uri = svr.URL + "/v1/kubernetes/providers"
+				createRequest(http.MethodGet)
+				req.Header.Del("X-Spinnaker-User")
+			})
+
+			AfterEach(func() {
+				teardown()
+			})
+
+			JustBeforeEach(func() {
+				doRequest()
+			})
+
+			It("returns unauthorized without querying providers", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusUnauthorized))
+				Expect(fakeSQLClient.ListKubernetesProvidersAndPermissionsCallCount()).To(BeZero())
+			})
+		})
+
+		When("listing providers as a non-admin", func() {
+			BeforeEach(func() {
+				setup()
+				fakeFiatClient.AuthorizeReturns(fiat.Response{Admin: false}, nil)
+				uri = svr.URL + "/v1/kubernetes/providers"
+				createRequest(http.MethodGet)
+			})
+
+			AfterEach(func() {
+				teardown()
+			})
+
+			JustBeforeEach(func() {
+				doRequest()
+			})
+
+			It("returns forbidden", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusForbidden))
+			})
+		})
+
+		When("replacing a provider as a non-admin", func() {
+			BeforeEach(func() {
+				setup()
+				fakeFiatClient.AuthorizeReturns(fiat.Response{Admin: false}, nil)
+				uri = svr.URL + "/v1/kubernetes/providers"
+				body.Write([]byte(payloadRequestKubernetesProviders))
+				createRequest(http.MethodPut)
+			})
+
+			AfterEach(func() {
+				teardown()
+			})
+
+			JustBeforeEach(func() {
+				doRequest()
+			})
+
+			It("returns forbidden without deleting the provider", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusForbidden))
+				Expect(fakeSQLClient.DeleteKubernetesProviderCallCount()).To(BeZero())
+			})
+		})
+	})
+
 	Describe("#CreateKubernetesProvider", func() {
 		BeforeEach(func() {
 			setup()

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -17,6 +18,38 @@ const (
 	headerSpinnakerUser        = `X-Spinnaker-User`
 	headerSpinnakerApplication = `X-Spinnaker-Application`
 )
+
+// AuthAdmin requires the caller to be identified by the X-Spinnaker-User
+// header and to be a Fiat admin. Unlike the other auth middlewares it does
+// not fall through when the header is missing.
+func (cc *Controller) AuthAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.GetHeader(headerSpinnakerUser)
+		if user == "" {
+			clouddriver.Error(c, http.StatusUnauthorized, errors.New("missing required header X-Spinnaker-User"))
+			c.Abort()
+
+			return
+		}
+
+		authResp, err := cc.FiatClient.Authorize(user)
+		if err != nil {
+			clouddriver.Error(c, http.StatusUnauthorized, err)
+			c.Abort()
+
+			return
+		}
+
+		if !authResp.Admin {
+			clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied - user %s is not an admin", user))
+			c.Abort()
+
+			return
+		}
+
+		c.Next()
+	}
+}
 
 func (cc *Controller) AuthApplication(permissions ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {

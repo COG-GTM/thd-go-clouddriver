@@ -148,7 +148,10 @@ func (s *Server) Setup() {
 		c := &v1.Controller{
 			Controller: s.c,
 		}
-		api := s.e.Group("/v1")
+		mc := &middleware.Controller{
+			Controller: s.c,
+		}
+		api := s.e.Group("/v1", mc.AuthAdmin())
 		// Providers endpoint for kubernetes.
 		api.GET("/kubernetes/providers", c.ListKubernetesProvider)
 		api.GET("/kubernetes/providers/:name", c.GetKubernetesProvider)
