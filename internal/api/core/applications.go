@@ -50,6 +50,9 @@ var (
 	}
 )
 
+// serverGroupKinds are the only Kubernetes kinds GetServerGroup may fetch.
+var serverGroupKinds = map[string]bool{"deployment": true, "replicaset": true, "statefulset": true, "daemonset": true}
+
 type Applications []Application
 
 type Application struct {
@@ -1355,6 +1358,11 @@ func (cc *Controller) GetServerGroup(c *gin.Context) {
 	kind := nameArray[0]
 	name := nameArray[1]
 
+	if !serverGroupKinds[strings.ToLower(kind)] {
+		clouddriver.Error(c, http.StatusBadRequest, fmt.Errorf("kind must be one of deployment, replicaSet, statefulSet, daemonSet, got: %s", kind))
+		return
+	}
+
 	provider, err := cc.KubernetesProviderWithTimeout(account, time.Second*internal.DefaultListTimeoutSeconds)
 	if err != nil {
 		clouddriver.Error(c, http.StatusBadRequest, err)
@@ -1364,6 +1372,11 @@ func (cc *Controller) GetServerGroup(c *gin.Context) {
 	result, err := provider.Client.Get(kind, name, location)
 	if err != nil {
 		clouddriver.Error(c, http.StatusInternalServerError, err)
+		return
+	}
+
+	if kubernetes.SpinnakerMonikerApplication(*result) != application {
+		clouddriver.Error(c, http.StatusNotFound, fmt.Errorf("server group %s %s not found for application %s", kind, name, application))
 		return
 	}
 
@@ -1407,11 +1420,6 @@ func (cc *Controller) GetServerGroup(c *gin.Context) {
 	cluster := annotations[kubernetes.AnnotationSpinnakerMonikerCluster]
 	sequence := sequence(annotations)
 
-	app := annotations[kubernetes.AnnotationSpinnakerMonikerApplication]
-	if app == "" {
-		app = application
-	}
-
 	loadBalancers, disabled := isDisabled(provider, *result)
 
 	response := ServerGroup{
@@ -1443,7 +1451,7 @@ func (cc *Controller) GetServerGroup(c *gin.Context) {
 		LoadBalancers: loadBalancers,
 		Manifest:      result.Object,
 		Moniker: ServerGroupMoniker{
-			App:      app,
+			App:      application,
 			Cluster:  cluster,
 			Sequence: sequence,
 		},
