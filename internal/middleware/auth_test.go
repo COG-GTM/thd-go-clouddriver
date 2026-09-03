@@ -62,10 +62,11 @@ var _ = Describe("Auth", func() {
 				r.Header.Del("X-Spinnaker-User")
 			})
 
-			It("calls c.Next", func() {
-				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+			It("returns status Unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
 				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
-				Expect(c.IsAborted()).To(BeFalse())
+				Expect(c.IsAborted()).To(BeTrue())
+				Expect(c.Errors[0].Error()).To(Equal("missing required header X-Spinnaker-User"))
 			})
 		})
 
@@ -74,9 +75,34 @@ var _ = Describe("Auth", func() {
 				r.Header.Del("X-Spinnaker-Application")
 			})
 
-			It("calls c.Next", func() {
-				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+			It("returns status Forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
 				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeTrue())
+				Expect(c.Errors[0].Error()).To(Equal("access denied - application not specified"))
+			})
+		})
+
+		When("app is provided in the route params", func() {
+			BeforeEach(func() {
+				r.Header.Del("X-Spinnaker-Application")
+				c.Params = append(c.Params, gin.Param{
+					Key:   "application",
+					Value: testApplication,
+				})
+				fakeResp := fiat.Response{
+					Name: testUser,
+					Applications: []fiat.Application{{
+						Name:           testApplication,
+						Authorizations: []string{"READ"},
+					}},
+				}
+				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+			})
+
+			It("returns status OK", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(Equal(1))
 				Expect(c.IsAborted()).To(BeFalse())
 			})
 		})
@@ -124,9 +150,28 @@ var _ = Describe("Auth", func() {
 				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
 			})
 
-			It("returns status Forbidden", func() {
+			It("returns status OK", func() {
 				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
 				Expect(c.IsAborted()).To(BeFalse())
+			})
+		})
+
+		When("the application is missing from the fiat response", func() {
+			BeforeEach(func() {
+				fakeResp := fiat.Response{
+					Name: testUser,
+					Applications: []fiat.Application{{
+						Name:           "another-application",
+						Authorizations: []string{"READ"},
+					}},
+				}
+				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+			})
+
+			It("returns status Forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.Errors[0].Error()).To(Equal("access denied to application test-application - required authorization: READ"))
+				Expect(c.IsAborted()).To(BeTrue())
 			})
 		})
 	})
@@ -149,10 +194,11 @@ var _ = Describe("Auth", func() {
 				r.Header.Del("X-Spinnaker-User")
 			})
 
-			It("calls c.Next", func() {
-				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+			It("returns status Unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
 				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
-				Expect(c.IsAborted()).To(BeFalse())
+				Expect(c.IsAborted()).To(BeTrue())
+				Expect(c.Errors[0].Error()).To(Equal("missing required header X-Spinnaker-User"))
 			})
 		})
 
@@ -170,10 +216,11 @@ var _ = Describe("Auth", func() {
 				c.Params = newParams
 			})
 
-			It("calls c.Next", func() {
-				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+			It("returns status Forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
 				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
-				Expect(c.IsAborted()).To(BeFalse())
+				Expect(c.IsAborted()).To(BeTrue())
+				Expect(c.Errors[0].Error()).To(Equal("access denied - account not specified"))
 			})
 		})
 
@@ -225,6 +272,26 @@ var _ = Describe("Auth", func() {
 				Expect(c.IsAborted()).To(BeFalse())
 			})
 		})
+
+		When("the account is missing from the fiat response", func() {
+			BeforeEach(func() {
+				fakeResp := fiat.Response{
+					Name: testUser,
+					Accounts: []fiat.Account{{
+						Name:           "another-account",
+						Authorizations: []string{"READ"},
+					}},
+				}
+				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+			})
+
+			It("returns status Forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.Errors[0].Error()).To(Equal("access denied to account test-account - required authorization: READ"))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
 	})
 
 	Describe("#AuthOps", func() {
@@ -235,7 +302,7 @@ var _ = Describe("Auth", func() {
 				{ "deployManifest": { "account": "test-deploy-account" } },
 				{ "disableManifest": { "account": "test-disable-account" } },
 				{ "enableManifest": { "account": "test-enable-account" } },
-				{ "patchManifest": { "metadata": { "account": "test-patch-account" } } },
+				{ "patchManifest": { "account": "test-patch-account" } },
 				{ "rollingRestartManifest": { "account": "test-rolling-restart-account" } },
 				{ "runJob": { "account": "test-runjob-account" } },
 				{ "scaleManifest": { "account": "test-scale-account" } },
@@ -254,10 +321,11 @@ var _ = Describe("Auth", func() {
 				c.Request.Header.Del("X-Spinnaker-User")
 			})
 
-			It("calls c.Next", func() {
-				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+			It("returns status Unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
 				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
-				Expect(c.IsAborted()).To(BeFalse())
+				Expect(c.IsAborted()).To(BeTrue())
+				Expect(c.Errors[0].Error()).To(Equal("missing required header X-Spinnaker-User"))
 			})
 		})
 
@@ -271,9 +339,45 @@ var _ = Describe("Auth", func() {
 				c.Request.Header.Add("X-Spinnaker-User", testUser)
 			})
 
-			It("calls c.Next", func() {
-				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+			It("returns status Bad Request", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusBadRequest))
+				Expect(c.Errors[0].Error()).To(Equal("kubernetes operation at index 0 is missing an account"))
 				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("an operation is unrecognized", func() {
+			BeforeEach(func() {
+				c.Request, _ = http.NewRequest(http.MethodPost, "", io.NopCloser(bytes.NewReader([]byte(`[
+					{
+						"fooManifest": {
+							"account": "x"
+						}
+					}
+				]`))))
+				c.Request.Header.Add("X-Spinnaker-User", testUser)
+			})
+
+			It("returns status Bad Request", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusBadRequest))
+				Expect(c.Errors[0].Error()).To(Equal("unrecognized kubernetes operation at index 0"))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the operations array is empty", func() {
+			BeforeEach(func() {
+				c.Request, _ = http.NewRequest(http.MethodPost, "", io.NopCloser(bytes.NewReader([]byte(`[]`))))
+				c.Request.Header.Add("X-Spinnaker-User", testUser)
+			})
+
+			It("returns status Bad Request", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusBadRequest))
+				Expect(c.Errors[0].Error()).To(Equal("no kubernetes operations provided"))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeTrue())
 			})
 		})
 
@@ -298,6 +402,25 @@ var _ = Describe("Auth", func() {
 					Authorizations: []string{"WRITE"},
 				}
 				fakeResp.Accounts = []fiat.Account{fakeAccount}
+				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+			})
+
+			It("returns status Forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.Errors[0].Error()).To(Equal("access denied to account test-cleanup-account - required authorization: READ"))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the account is missing from the fiat response", func() {
+			BeforeEach(func() {
+				fakeResp := fiat.Response{
+					Name: testUser,
+					Accounts: []fiat.Account{{
+						Name:           testAccount,
+						Authorizations: []string{"READ"},
+					}},
+				}
 				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
 			})
 
