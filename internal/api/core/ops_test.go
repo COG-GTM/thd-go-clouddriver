@@ -8,18 +8,31 @@ import (
 	"net/http"
 
 	kube "github.com/homedepot/go-clouddriver/internal/api/core/kubernetes"
+	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
 var _ = Describe("Kubernetes", func() {
+	var spinnakerUser string
+
 	Describe("#CreateKubernetesDeployment", func() {
 		BeforeEach(func() {
 			setup()
 			uri = svr.URL + "/kubernetes/ops"
 			body.Write([]byte(payloadRequestKubernetesOpsDeployManifest))
 			createRequest(http.MethodPost)
+			spinnakerUser = "test-user"
+			fakeFiatClient.AuthorizeReturns(fiat.Response{
+				Name: "test-user",
+				Accounts: []fiat.Account{
+					{
+						Name:           "spin-cluster-account",
+						Authorizations: []string{"READ", "WRITE"},
+					},
+				},
+			}, nil)
 		})
 
 		AfterEach(func() {
@@ -27,7 +40,49 @@ var _ = Describe("Kubernetes", func() {
 		})
 
 		JustBeforeEach(func() {
+			if spinnakerUser != "" {
+				req.Header.Set("X-Spinnaker-User", spinnakerUser)
+			}
 			doRequest()
+		})
+
+		When("the X-Spinnaker-User header is missing", func() {
+			BeforeEach(func() {
+				spinnakerUser = ""
+			})
+
+			It("returns status unauthorized", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusUnauthorized))
+				ce := getClouddriverError()
+				Expect(ce.Error).To(HavePrefix("Unauthorized"))
+				Expect(ce.Message).To(Equal("missing required header X-Spinnaker-User"))
+				Expect(ce.Status).To(Equal(http.StatusUnauthorized))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(fakeSQLClient.GetKubernetesProviderCallCount()).To(BeZero())
+			})
+		})
+
+		When("the user does not have WRITE permission to the account", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{
+					Name: "test-user",
+					Accounts: []fiat.Account{
+						{
+							Name:           "spin-cluster-account",
+							Authorizations: []string{"READ"},
+						},
+					},
+				}, nil)
+			})
+
+			It("returns status forbidden", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusForbidden))
+				ce := getClouddriverError()
+				Expect(ce.Error).To(HavePrefix("Forbidden"))
+				Expect(ce.Message).To(Equal("access denied to account spin-cluster-account - required authorization: WRITE"))
+				Expect(ce.Status).To(Equal(http.StatusForbidden))
+				Expect(fakeSQLClient.GetKubernetesProviderCallCount()).To(BeZero())
+			})
 		})
 
 		When("the request body is bad data", func() {
