@@ -26,7 +26,7 @@ var _ = Describe("Credential", func() {
 				fakeSQLClient.ListKubernetesProvidersAndPermissionsReturns([]kubernetes.Provider{
 					{
 						Name:        "provider1",
-						Host:        "host1",
+						Host:        "https://host1.test",
 						CAData:      "dGVzdAo=",
 						BearerToken: "some.bearer.token",
 						Permissions: kubernetes.ProviderPermissions{
@@ -40,7 +40,7 @@ var _ = Describe("Credential", func() {
 					},
 					{
 						Name:        "provider2",
-						Host:        "host2",
+						Host:        "https://host2.test",
 						CAData:      "dGVzdAo=",
 						BearerToken: "some.bearer.token2",
 						Permissions: kubernetes.ProviderPermissions{
@@ -93,7 +93,7 @@ var _ = Describe("Credential", func() {
 				fakeSQLClient.ListKubernetesProvidersAndPermissionsReturns([]kubernetes.Provider{
 					{
 						Name:        "provider1",
-						Host:        "host1",
+						Host:        "https://host1.test",
 						CAData:      "dGVzdAo=",
 						BearerToken: "some.bearer.token",
 						Permissions: kubernetes.ProviderPermissions{
@@ -107,7 +107,7 @@ var _ = Describe("Credential", func() {
 					},
 					{
 						Name:        "provider2",
-						Host:        "host2",
+						Host:        "https://host2.test",
 						CAData:      "dGVzdAo=",
 						BearerToken: "some.bearer.token2",
 						Permissions: kubernetes.ProviderPermissions{
@@ -168,7 +168,7 @@ var _ = Describe("Credential", func() {
 					fakeSQLClient.ListKubernetesProvidersAndPermissionsReturns([]kubernetes.Provider{
 						{
 							Name:        "provider1",
-							Host:        "host1",
+							Host:        "https://host1.test",
 							CAData:      "{}",
 							BearerToken: "some.bearer.token",
 							Permissions: kubernetes.ProviderPermissions{
@@ -182,7 +182,7 @@ var _ = Describe("Credential", func() {
 						},
 						{
 							Name:        "provider2",
-							Host:        "host2",
+							Host:        "https://host2.test",
 							CAData:      "{}",
 							BearerToken: "some.bearer.token2",
 							Permissions: kubernetes.ProviderPermissions{
@@ -246,7 +246,7 @@ var _ = Describe("Credential", func() {
 						{
 							Name:        "provider1",
 							Namespaces:  []string{namespace},
-							Host:        "host1",
+							Host:        "https://host1.test",
 							CAData:      "dGVzdAo=",
 							BearerToken: "some.bearer.token",
 							Permissions: kubernetes.ProviderPermissions{
@@ -276,7 +276,7 @@ var _ = Describe("Credential", func() {
 						i := i
 						p := kubernetes.Provider{
 							Name:        fmt.Sprintf("provider-%d", i),
-							Host:        fmt.Sprintf("host-%d", i),
+							Host:        fmt.Sprintf("https://host-%d.test", i),
 							CAData:      "dGVzdAo=",
 							BearerToken: "some.bearer.token",
 							Permissions: kubernetes.ProviderPermissions{
@@ -341,7 +341,7 @@ var _ = Describe("Credential", func() {
 			fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 				{
 					Name:        "provider1",
-					Host:        "host1",
+					Host:        "https://host1.test",
 					CAData:      "dGVzdAo=",
 					BearerToken: "some.bearer.token",
 					Permissions: kubernetes.ProviderPermissions{
@@ -355,7 +355,7 @@ var _ = Describe("Credential", func() {
 				},
 				{
 					Name:        "provider2",
-					Host:        "host2",
+					Host:        "https://host2.test",
 					CAData:      "dGVzdAo=",
 					BearerToken: "some.bearer.token2",
 					Permissions: kubernetes.ProviderPermissions{

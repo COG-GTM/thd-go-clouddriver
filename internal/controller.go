@@ -28,7 +28,9 @@ type Controller struct {
 	FiatClient                    fiat.Client
 	Front50Client                 front50.Client
 	KubernetesController          kubernetes.Controller
-	SQLClient                     sql.Client
+	// KubernetesHostAllowlist contains allowed API-server hosts for kubernetes providers.
+	KubernetesHostAllowlist []string
+	SQLClient               sql.Client
 }
 
 // KubernetesProvider returns a kubernetes provider instance
@@ -49,29 +51,9 @@ func (cc *Controller) KubernetesProviderWithTimeout(account string,
 		return nil, fmt.Errorf("internal: error getting kubernetes provider %s: %v", account, err)
 	}
 
-	// Decode the provider's CA data.
-	cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+	config, err := cc.kubernetesRestConfig(provider, timeout)
 	if err != nil {
-		return nil, fmt.Errorf("internal: error decoding provider CA data: %v", err)
-	}
-
-	// Grab the auth token from arcade.
-	token, err := cc.ArcadeClient.Token(provider.TokenProvider)
-	if err != nil {
-		return nil, fmt.Errorf("internal: error getting token from arcade for provider %s: %v",
-			provider.TokenProvider, err)
-	}
-
-	config := &rest.Config{
-		Host:        provider.Host,
-		BearerToken: token,
-		TLSClientConfig: rest.TLSClientConfig{
-			CAData: cd,
-		},
-	}
-
-	if timeout > 0 {
-		config.Timeout = timeout
+		return nil, err
 	}
 
 	client, err := cc.KubernetesController.NewClient(config)
@@ -115,33 +97,10 @@ func (cc *Controller) KubernetesProvidersForAccountsWithTimeout(accounts []strin
 			continue
 		}
 
-		// Decode the provider's CA data.
-		cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+		config, err := cc.kubernetesRestConfig(provider, timeout)
 		if err != nil {
-			clouddriver.Log(fmt.Errorf("internal: error decoding provider CA data: %v", err))
-
+			clouddriver.Log(err)
 			continue
-		}
-
-		// Grab the auth token from arcade.
-		token, err := cc.ArcadeClient.Token(provider.TokenProvider)
-		if err != nil {
-			clouddriver.Log(fmt.Errorf("internal: error getting token from arcade for provider %s: %v",
-				provider.TokenProvider, err))
-
-			continue
-		}
-
-		config := &rest.Config{
-			Host:        provider.Host,
-			BearerToken: token,
-			TLSClientConfig: rest.TLSClientConfig{
-				CAData: cd,
-			},
-		}
-
-		if timeout > 0 {
-			config.Timeout = timeout
 		}
 
 		client, err := cc.KubernetesController.NewClient(config)
@@ -180,33 +139,10 @@ func (cc *Controller) AllKubernetesProvidersWithTimeout(timeout time.Duration) (
 
 	for _, provider := range providers {
 		provider := provider
-		// Decode the provider's CA data.
-		cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+		config, err := cc.kubernetesRestConfig(provider, timeout)
 		if err != nil {
-			clouddriver.Log(fmt.Errorf("internal: error decoding provider CA data: %v", err))
-
+			clouddriver.Log(err)
 			continue
-		}
-
-		// Grab the auth token from arcade.
-		token, err := cc.ArcadeClient.Token(provider.TokenProvider)
-		if err != nil {
-			clouddriver.Log(fmt.Errorf("internal: error getting token from arcade for provider %s: %v",
-				provider.TokenProvider, err))
-
-			continue
-		}
-
-		config := &rest.Config{
-			Host:        provider.Host,
-			BearerToken: token,
-			TLSClientConfig: rest.TLSClientConfig{
-				CAData: cd,
-			},
-		}
-
-		if timeout > 0 {
-			config.Timeout = timeout
 		}
 
 		client, err := cc.KubernetesController.NewClient(config)
@@ -230,4 +166,35 @@ func (cc *Controller) AllKubernetesProvidersWithTimeout(timeout time.Duration) (
 	}
 
 	return ps, nil
+}
+
+func (cc *Controller) kubernetesRestConfig(provider kubernetes.Provider, timeout time.Duration) (*rest.Config, error) {
+	if err := kubernetes.ValidateProviderHost(provider.Host, cc.KubernetesHostAllowlist); err != nil {
+		return nil, fmt.Errorf("internal: invalid host for kubernetes provider %s: %v", provider.Name, err)
+	}
+
+	cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+	if err != nil {
+		return nil, fmt.Errorf("internal: error decoding provider CA data: %v", err)
+	}
+
+	token, err := cc.ArcadeClient.Token(provider.TokenProvider)
+	if err != nil {
+		return nil, fmt.Errorf("internal: error getting token from arcade for provider %s: %v",
+			provider.TokenProvider, err)
+	}
+
+	config := &rest.Config{
+		Host:        provider.Host,
+		BearerToken: token,
+		TLSClientConfig: rest.TLSClientConfig{
+			CAData: cd,
+		},
+	}
+
+	if timeout > 0 {
+		config.Timeout = timeout
+	}
+
+	return config, nil
 }

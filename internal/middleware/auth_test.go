@@ -35,7 +35,8 @@ var _ = Describe("Auth", func() {
 		c, _ = gin.CreateTestContext(httptest.NewRecorder())
 		fakeFiatClient = &fiatfakes.FakeClient{}
 		ic := &internal.Controller{
-			FiatClient: fakeFiatClient,
+			FiatClient:              fakeFiatClient,
+			KubernetesHostAllowlist: []string{"kube.test"},
 		}
 		middlewareController = &middleware.Controller{ic}
 		r, err = http.NewRequest(http.MethodGet, "", nil)

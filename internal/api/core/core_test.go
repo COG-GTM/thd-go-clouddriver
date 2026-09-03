@@ -60,7 +60,7 @@ func setup() {
 	fakeSQLClient = &sqlfakes.FakeClient{}
 	fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 		Name:   "test-account",
-		Host:   "http://localhost",
+		Host:   "https://kube.test",
 		CAData: "",
 	}, nil)
 	fakeSQLClient.ListKubernetesResourcesByTaskIDReturns([]kubernetes.Resource{
@@ -74,22 +74,22 @@ func setup() {
 	fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 		{
 			Name:   "account1",
-			Host:   "http://localhost",
+			Host:   "https://kube.test",
 			CAData: "",
 		},
 		{
 			Name:   "account2",
-			Host:   "http://localhost",
+			Host:   "https://kube.test",
 			CAData: "",
 		},
 		{
 			Name:   "account3",
-			Host:   "http://localhost",
+			Host:   "https://kube.test",
 			CAData: "",
 		},
 		{
 			Name:   "account4",
-			Host:   "http://localhost",
+			Host:   "https://kube.test",
 			CAData: "",
 		},
 	}, nil)
@@ -285,6 +285,7 @@ func setup() {
 		Front50Client:                 fakeFront50Client,
 		SQLClient:                     fakeSQLClient,
 		KubernetesController:          fakeKubeController,
+		KubernetesHostAllowlist:       []string{"kube.test", "*.test"},
 	}
 
 	// Create server.

@@ -47,7 +47,7 @@ func setup() {
 
 	fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 		Name:   "test-account",
-		Host:   "http://localhost",
+		Host:   "https://kube.test",
 		CAData: "",
 	}, nil)
 
@@ -63,9 +63,10 @@ func setup() {
 	r.Use(gin.Recovery())
 
 	c := &internal.Controller{
-		SQLClient:            fakeSQLClient,
-		ArcadeClient:         fakeArcadeClient,
-		KubernetesController: fakeKubeController,
+		SQLClient:               fakeSQLClient,
+		ArcadeClient:            fakeArcadeClient,
+		KubernetesController:    fakeKubeController,
+		KubernetesHostAllowlist: []string{"kube.test", "test-host", "test-host1", "test-host2", "test-host3"},
 	}
 	// Create server.
 	server := api.NewServer(r)

@@ -48,6 +48,8 @@ spec:
           value: <optional: if not set will default to local sqlite3>
         - name: GIN_MODE
           value: release
+        - name: KUBERNETES_PROVIDER_ALLOWED_HOSTS
+          value: <required: comma-separated kubernetes API server hosts, e.g. *.example.com,kube.example.com:6443>
         - name: KUBERNETES_USE_DISK_CACHE
           value: <optional: do not include to use memory cache which is recommended>
         - name: VERBOSE_REQUEST_LOGGING

@@ -51,21 +51,21 @@ func setup() {
 
 	clusterScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://kube.test",
 		CAData:     "",
 		Namespaces: nil,
 	}
 
 	namespaceScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://kube.test",
 		CAData:     "",
 		Namespaces: []string{providerNamespace},
 	}
 
 	multipleNamespaceScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://kube.test",
 		CAData:     "",
 		Namespaces: []string{providerNamespace, providerNamespace2},
 	}
@@ -108,9 +108,10 @@ func setup() {
 	fakeKubeController.NewClientReturns(fakeKubeClient, nil)
 
 	ic := &internal.Controller{
-		ArcadeClient:         fakeArcadeClient,
-		SQLClient:            fakeSQLClient,
-		KubernetesController: fakeKubeController,
+		ArcadeClient:            fakeArcadeClient,
+		SQLClient:               fakeSQLClient,
+		KubernetesController:    fakeKubeController,
+		KubernetesHostAllowlist: []string{"kube.test"},
 	}
 	kubernetesController = &Controller{ic}
 
