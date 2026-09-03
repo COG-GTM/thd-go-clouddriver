@@ -68,10 +68,7 @@ func ValidateProviderHost(host string, allowedHosts []string) error {
 			if strings.HasSuffix(hostname, allowedHostname[1:]) && hostname != allowedHostname[2:] {
 				return nil
 			}
-			continue
-		}
-
-		if hostname == allowedHostname {
+		} else if hostname == allowedHostname {
 			return nil
 		}
 	}
@@ -100,6 +97,7 @@ func splitAllowedHost(allowedHost string) (string, string, bool) {
 func ParseAllowedHosts(s string) []string {
 	hosts := strings.Split(s, ",")
 	allowedHosts := make([]string, 0, len(hosts))
+
 	for _, host := range hosts {
 		host = strings.ToLower(strings.TrimSpace(host))
 		if host != "" {
