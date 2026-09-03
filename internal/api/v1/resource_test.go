@@ -91,7 +91,7 @@ var _ = Describe("Resource", func() {
 				namespace := "test-namespace"
 				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 					Name:      "test-account",
-					Host:      "http://localhost",
+					Host:      "https://kube.test",
 					CAData:    "",
 					Namespace: &namespace,
 				}, nil)

@@ -3,6 +3,7 @@ package v1_test
 import (
 	"bytes"
 	"errors"
+	"io"
 	"net/http"
 
 	// . "github.com/homedepot/go-clouddriver/internal/api/v1"
@@ -55,6 +56,34 @@ var _ = Describe("Provider", func() {
 			It("returns status bad request", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
 				validateResponse(payloadErrorDecodingBase64)
+			})
+		})
+
+		When("the provider host is not allowed", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(payloadRequestKubernetesProvidersAttackerHost))
+				createRequest(http.MethodPost)
+			})
+
+			It("returns status bad request", func() {
+				actual, _ := io.ReadAll(res.Body)
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(string(actual)).To(ContainSubstring("error validating host"))
+			})
+		})
+
+		When("the provider host does not use HTTPS", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(payloadRequestKubernetesProvidersHTTPHost))
+				createRequest(http.MethodPost)
+			})
+
+			It("returns status bad request", func() {
+				actual, _ := io.ReadAll(res.Body)
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(string(actual)).To(ContainSubstring("error validating host"))
 			})
 		})
 
@@ -206,6 +235,34 @@ var _ = Describe("Provider", func() {
 			})
 		})
 
+		When("the provider host is not allowed", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(payloadRequestKubernetesProvidersAttackerHost))
+				createRequest(http.MethodPut)
+			})
+
+			It("returns status bad request", func() {
+				actual, _ := io.ReadAll(res.Body)
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(string(actual)).To(ContainSubstring("error validating host"))
+			})
+		})
+
+		When("the provider host does not use HTTPS", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(payloadRequestKubernetesProvidersHTTPHost))
+				createRequest(http.MethodPut)
+			})
+
+			It("returns status bad request", func() {
+				actual, _ := io.ReadAll(res.Body)
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(string(actual)).To(ContainSubstring("error validating host"))
+			})
+		})
+
 		When("the token provider is invalid", func() {
 			BeforeEach(func() {
 				fakeArcadeClient.TokenReturns("", errors.New("unsupported token provider"))
@@ -330,7 +387,7 @@ var _ = Describe("Provider", func() {
 			setup()
 			testProvider := kubernetes.Provider{
 				Name:       "test-name",
-				Host:       "test-host",
+				Host:       "https://test-host",
 				Namespaces: []string{"ns1", "ns2"},
 				CAData:     "dGVzdC1jYS1kYXRhCg==",
 				Permissions: kubernetes.ProviderPermissions{
@@ -389,7 +446,7 @@ var _ = Describe("Provider", func() {
 			testProviders := []kubernetes.Provider{
 				{
 					Name:   "test-name1",
-					Host:   "test-host1",
+					Host:   "https://test-host1",
 					CAData: "dGVzdC1jYS1kYXRhCg==",
 					Permissions: kubernetes.ProviderPermissions{
 						Read:  []string{"gg_test1"},
@@ -398,7 +455,7 @@ var _ = Describe("Provider", func() {
 				},
 				{
 					Name:      "test-name2",
-					Host:      "test-host2",
+					Host:      "https://test-host2",
 					CAData:    "dGVzdC1jYS1kYXRhCg==",
 					Namespace: &namespace,
 					Permissions: kubernetes.ProviderPermissions{
@@ -408,7 +465,7 @@ var _ = Describe("Provider", func() {
 				},
 				{
 					Name:       "test-name3",
-					Host:       "test-host3",
+					Host:       "https://test-host3",
 					CAData:     "dGVzdC1jYS1kYXRhCg==",
 					Namespaces: []string{namespace},
 					Permissions: kubernetes.ProviderPermissions{

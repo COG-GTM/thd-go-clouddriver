@@ -96,6 +96,10 @@ func init() {
 	front50Client := setupFront50Client()
 	kubeController := kubernetes.NewController()
 	arcadeClient := setupArcadeClient()
+	kubernetesHostAllowlist := kubernetes.ParseAllowedHosts(os.Getenv("KUBERNETES_PROVIDER_ALLOWED_HOSTS"))
+	if len(kubernetesHostAllowlist) == 0 {
+		log.Println("[CLOUDDRIVER] WARNING: KUBERNETES_PROVIDER_ALLOWED_HOSTS not set; all kubernetes provider hosts will be rejected")
+	}
 
 	ic := &internal.Controller{
 		ArcadeClient:                  arcadeClient,
@@ -104,6 +108,7 @@ func init() {
 		FiatClient:                    fiatClient,
 		Front50Client:                 front50Client,
 		KubernetesController:          kubeController,
+		KubernetesHostAllowlist:       kubernetesHostAllowlist,
 	}
 
 	server := api.NewServer(r)
