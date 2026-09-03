@@ -16,6 +16,7 @@ import (
 const (
 	headerSpinnakerUser        = `X-Spinnaker-User`
 	headerSpinnakerApplication = `X-Spinnaker-Application`
+	headerSpinnakerAccounts    = `X-Spinnaker-Accounts`
 )
 
 func (cc *Controller) AuthApplication(permissions ...string) gin.HandlerFunc {
@@ -65,6 +66,54 @@ func (cc *Controller) AuthAccount(permissions ...string) gin.HandlerFunc {
 			return
 		}
 
+		if !cc.authorizeAccounts(c, user, []string{account}, permissions...) {
+			return
+		}
+
+		c.Next()
+	}
+}
+
+// AuthTask verifies the user has the given permissions to the account that
+// owns the resources of the task identified by the `id` path param. Lookup
+// failures and unknown tasks are passed through so the handler can produce
+// its regular error response.
+func (cc *Controller) AuthTask(permissions ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.GetHeader(headerSpinnakerUser)
+		id := c.Param("id")
+
+		if user == "" || id == "" {
+			c.Next()
+			return
+		}
+
+		resources, err := cc.SQLClient.ListKubernetesResourcesByTaskID(id)
+		if err != nil || len(resources) == 0 {
+			c.Next()
+			return
+		}
+
+		if !cc.authorizeAccounts(c, user, []string{resources[0].AccountName}, permissions...) {
+			return
+		}
+
+		c.Next()
+	}
+}
+
+// AuthAccounts restricts the accounts a request may operate on to those the
+// user holds the given permissions for. The client-supplied
+// X-Spinnaker-Accounts header only narrows the selection; the resulting list
+// is stored in the context under core.KeyAuthorizedAccounts.
+func (cc *Controller) AuthAccounts(permissions ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := c.GetHeader(headerSpinnakerUser)
+		if user == "" {
+			c.Next()
+			return
+		}
+
 		authResp, err := cc.FiatClient.Authorize(user)
 		if err != nil {
 			clouddriver.Error(c, http.StatusUnauthorized, err)
@@ -73,24 +122,72 @@ func (cc *Controller) AuthAccount(permissions ...string) gin.HandlerFunc {
 			return
 		}
 
-		accountsAuth := authResp.Accounts
+		requested := []string{}
 
-		for _, auth := range accountsAuth {
-			if auth.Name == account {
-				for _, p := range permissions {
-					found := find(auth.Authorizations, p)
-					if !found {
-						clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
-						c.Abort()
+		for _, account := range strings.Split(c.GetHeader(headerSpinnakerAccounts), ",") {
+			requested = appendAccount(requested, strings.TrimSpace(account))
+		}
 
-						return
-					}
-				}
+		authorized := []string{}
+
+		for _, auth := range authResp.Accounts {
+			if len(requested) > 0 && !find(requested, auth.Name) {
+				continue
+			}
+
+			if hasPermissions(auth.Authorizations, permissions...) {
+				authorized = appendAccount(authorized, auth.Name)
 			}
 		}
 
+		c.Set(core.KeyAuthorizedAccounts, authorized)
 		c.Next()
 	}
+}
+
+// authorizeAccounts fails closed: every account must be present in the fiat
+// response with all required permissions, otherwise the request is aborted
+// with status forbidden.
+func (cc *Controller) authorizeAccounts(c *gin.Context, user string, accounts []string, permissions ...string) bool {
+	authResp, err := cc.FiatClient.Authorize(user)
+	if err != nil {
+		clouddriver.Error(c, http.StatusUnauthorized, err)
+		c.Abort()
+
+		return false
+	}
+
+	for _, account := range accounts {
+		for _, p := range permissions {
+			permitted := false
+
+			for _, auth := range authResp.Accounts {
+				if auth.Name == account {
+					permitted = find(auth.Authorizations, p)
+					break
+				}
+			}
+
+			if !permitted {
+				clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
+				c.Abort()
+
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+func hasPermissions(authorizations []string, permissions ...string) bool {
+	for _, p := range permissions {
+		if !find(authorizations, p) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (cc *Controller) AuthOps(permissions ...string) gin.HandlerFunc {
@@ -162,39 +259,9 @@ func (cc *Controller) AuthOps(permissions ...string) gin.HandlerFunc {
 			return
 		}
 
-		authResp, err := cc.FiatClient.Authorize(user)
-		if err != nil {
-			clouddriver.Error(c, http.StatusUnauthorized, err)
-			c.Abort()
-
+		// For each account in the request, verify user has required permissions to it.
+		if !cc.authorizeAccounts(c, user, accounts, permissions...) {
 			return
-		}
-
-		// For each account in the request, verify user have required permissions to it.
-		for _, account := range accounts {
-			for _, p := range permissions {
-				permitted := false
-				// See if the account is in the fiat response.
-				for _, auth := range authResp.Accounts {
-					if auth.Name == account {
-						// Check if user has required permission to account.
-						permitted = find(auth.Authorizations, p)
-						if !permitted {
-							clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
-							c.Abort()
-
-							return
-						}
-					}
-				}
-				// User doesn't have any permission to account.
-				if !permitted {
-					clouddriver.Error(c, http.StatusForbidden, fmt.Errorf("access denied to account %s - required authorization: %s", account, p))
-					c.Abort()
-
-					return
-				}
-			}
 		}
 
 		c.Next()

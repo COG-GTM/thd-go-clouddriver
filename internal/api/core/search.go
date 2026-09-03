@@ -42,6 +42,10 @@ type PageResult struct {
 	Cluster        string `json:"cluster,omitempty"`
 }
 
+// KeyAuthorizedAccounts is the gin context key under which the auth
+// middleware stores the accounts the user is authorized to search.
+const KeyAuthorizedAccounts = `AuthorizedAccounts`
+
 var unsupportedKinds = []string{
 	"applications",
 	"instances",
@@ -58,8 +62,13 @@ func (cc *Controller) Search(c *gin.Context) {
 	namespace := c.Query("q")
 	// The "type" query param is the kubernetes kind.
 	kind := c.Query("type")
-	// Get all accounts the user has access to.
+	// Get all accounts the user has access to. When the request has been
+	// authorized, only the accounts verified by the auth middleware are used.
 	accounts := strings.Split(c.GetHeader("X-Spinnaker-Accounts"), ",")
+
+	if authorized, ok := c.Get(KeyAuthorizedAccounts); ok {
+		accounts = authorized.([]string)
+	}
 
 	if kind == "" || namespace == "" {
 		clouddriver.Error(c, http.StatusBadRequest,

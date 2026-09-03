@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,6 +28,29 @@ var _ = Describe("Manifest", func() {
 
 		JustBeforeEach(func() {
 			doRequest()
+		})
+
+		When("the user is not authorized to read the account", func() {
+			BeforeEach(func() {
+				req.Header.Set("X-Spinnaker-User", "test-user")
+				fakeFiatClient.AuthorizeReturns(fiat.Response{
+					Accounts: []fiat.Account{
+						{
+							Name:           "other-account",
+							Authorizations: []string{"READ"},
+						},
+					},
+				}, nil)
+			})
+
+			It("returns status forbidden", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusForbidden))
+				ce := getClouddriverError()
+				Expect(ce.Error).To(HavePrefix("Forbidden"))
+				Expect(ce.Message).To(Equal("access denied to account test-account - required authorization: READ"))
+				Expect(ce.Status).To(Equal(http.StatusForbidden))
+				Expect(fakeKubeClient.GetCallCount()).To(BeZero())
+			})
 		})
 
 		When("getting the provider returns an error", func() {

@@ -11,17 +11,20 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/homedepot/go-clouddriver/internal/api/core"
+	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 )
 
 var _ = Describe("Search", func() {
 	Describe("#Search", func() {
 		accountsHeader := ""
+		userHeader := ""
 
 		BeforeEach(func() {
 			setup()
 			uri = svr.URL + "/search?pageSize=500&q=default&type=pod"
 			accountsHeader = "account1"
+			userHeader = ""
 			provider := kubernetes.Provider{
 				Name: "account1",
 			}
@@ -35,6 +38,11 @@ var _ = Describe("Search", func() {
 		JustBeforeEach(func() {
 			createRequest(http.MethodGet)
 			req.Header.Add("X-Spinnaker-Accounts", accountsHeader)
+
+			if userHeader != "" {
+				req.Header.Set("X-Spinnaker-User", userHeader)
+			}
+
 			doRequest()
 		})
 
@@ -200,6 +208,40 @@ var _ = Describe("Search", func() {
 			It("filters the accounts", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				validateResponse(payloadSearch)
+			})
+		})
+
+		When("the user requests accounts they are not authorized to read", func() {
+			BeforeEach(func() {
+				accountsHeader = "account1,account2"
+				providers := []kubernetes.Provider{
+					{
+						Name: "account1",
+					},
+					{
+						Name: "account2",
+					},
+				}
+				fakeSQLClient.ListKubernetesProvidersReturns(providers, nil)
+				fakeFiatClient.AuthorizeReturns(fiat.Response{
+					Accounts: []fiat.Account{
+						{
+							Name:           "account1",
+							Authorizations: []string{"READ"},
+						},
+						{
+							Name:           "account2",
+							Authorizations: []string{"WRITE"},
+						},
+					},
+				}, nil)
+				userHeader = "test-user"
+			})
+
+			It("only searches the authorized accounts", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				validateResponse(payloadSearch)
+				Expect(fakeKubeClient.ListResourcesByKindAndNamespaceWithContextCallCount()).To(Equal(1))
 			})
 		})
 

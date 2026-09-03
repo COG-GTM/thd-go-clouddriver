@@ -12,7 +12,9 @@ import (
 	"github.com/homedepot/go-clouddriver/internal/api/core"
 	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/fiat/fiatfakes"
+	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	"github.com/homedepot/go-clouddriver/internal/middleware"
+	"github.com/homedepot/go-clouddriver/internal/sql/sqlfakes"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -21,6 +23,7 @@ var (
 	c                                                       *gin.Context
 	hf                                                      gin.HandlerFunc
 	fakeFiatClient                                          *fiatfakes.FakeClient
+	fakeSQLClient                                           *sqlfakes.FakeClient
 	r                                                       *http.Request
 	err                                                     error
 	testUser, testApplication, testAccount, authorizeErrMsg string
@@ -34,8 +37,10 @@ var _ = Describe("Auth", func() {
 		gin.SetMode(gin.ReleaseMode)
 		c, _ = gin.CreateTestContext(httptest.NewRecorder())
 		fakeFiatClient = &fiatfakes.FakeClient{}
+		fakeSQLClient = &sqlfakes.FakeClient{}
 		ic := &internal.Controller{
 			FiatClient: fakeFiatClient,
+			SQLClient:  fakeSQLClient,
 		}
 		middlewareController = &middleware.Controller{ic}
 		r, err = http.NewRequest(http.MethodGet, "", nil)
@@ -208,6 +213,25 @@ var _ = Describe("Auth", func() {
 			})
 		})
 
+		When("the account is not in the user's authorizations", func() {
+			BeforeEach(func() {
+				fakeResp := fiat.Response{}
+				fakeResp.Name = testUser
+				fakeAccount := fiat.Account{
+					Name:           "other-account",
+					Authorizations: []string{"READ", "WRITE"},
+				}
+				fakeResp.Accounts = []fiat.Account{fakeAccount}
+				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+			})
+
+			It("returns status Forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.Errors[0].Error()).To(Equal("access denied to account test-account - required authorization: READ"))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
 		When("the user has the permission", func() {
 			BeforeEach(func() {
 				fakeResp := fiat.Response{}
@@ -223,6 +247,188 @@ var _ = Describe("Auth", func() {
 			It("returns status OK", func() {
 				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
 				Expect(c.IsAborted()).To(BeFalse())
+			})
+		})
+	})
+
+	Describe("#AuthTask", func() {
+		BeforeEach(func() {
+			hf = middlewareController.AuthTask("READ")
+			c.Params = append(c.Params, gin.Param{
+				Key:   "id",
+				Value: "test-task-id",
+			})
+			fakeSQLClient.ListKubernetesResourcesByTaskIDReturns([]kubernetes.Resource{
+				{
+					TaskID:      "test-task-id",
+					AccountName: testAccount,
+				},
+			}, nil)
+		})
+
+		JustBeforeEach(func() {
+			hf(c)
+		})
+
+		When("user is empty", func() {
+			BeforeEach(func() {
+				r.Header.Del("X-Spinnaker-User")
+			})
+
+			It("calls c.Next", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeFalse())
+			})
+		})
+
+		When("listing the task resources returns an error", func() {
+			BeforeEach(func() {
+				fakeSQLClient.ListKubernetesResourcesByTaskIDReturns(nil, errors.New("fake error"))
+			})
+
+			It("calls c.Next", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeFalse())
+			})
+		})
+
+		When("the task has no resources", func() {
+			BeforeEach(func() {
+				fakeSQLClient.ListKubernetesResourcesByTaskIDReturns([]kubernetes.Resource{}, nil)
+			})
+
+			It("calls c.Next", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeFalse())
+			})
+		})
+
+		When("fiatClient.Authorize returns an error", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{}, errors.New("fake error"))
+			})
+
+			It("returns status unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
+				Expect(c.Errors[0].Error()).To(Equal("fake error"))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the user doesn't have the permission to the task's account", func() {
+			BeforeEach(func() {
+				fakeResp := fiat.Response{}
+				fakeResp.Name = testUser
+				fakeResp.Accounts = []fiat.Account{
+					{
+						Name:           "other-account",
+						Authorizations: []string{"READ"},
+					},
+				}
+				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+			})
+
+			It("returns status Forbidden", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusForbidden))
+				Expect(c.Errors[0].Error()).To(Equal("access denied to account test-account - required authorization: READ"))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("the user has the permission", func() {
+			BeforeEach(func() {
+				fakeResp := fiat.Response{}
+				fakeResp.Name = testUser
+				fakeResp.Accounts = []fiat.Account{
+					{
+						Name:           testAccount,
+						Authorizations: []string{"READ"},
+					},
+				}
+				fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+			})
+
+			It("returns status OK", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(c.IsAborted()).To(BeFalse())
+			})
+		})
+	})
+
+	Describe("#AuthAccounts", func() {
+		BeforeEach(func() {
+			hf = middlewareController.AuthAccounts("READ")
+			r.Header.Set("X-Spinnaker-Accounts", "account1,account2,account3")
+
+			fakeResp := fiat.Response{}
+			fakeResp.Name = testUser
+			fakeResp.Accounts = []fiat.Account{
+				{
+					Name:           "account1",
+					Authorizations: []string{"READ"},
+				},
+				{
+					Name:           "account2",
+					Authorizations: []string{"WRITE"},
+				},
+				{
+					Name:           "account4",
+					Authorizations: []string{"READ"},
+				},
+			}
+			fakeFiatClient.AuthorizeReturns(fakeResp, nil)
+		})
+
+		JustBeforeEach(func() {
+			hf(c)
+		})
+
+		When("user is empty", func() {
+			BeforeEach(func() {
+				r.Header.Del("X-Spinnaker-User")
+			})
+
+			It("calls c.Next without setting authorized accounts", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(fakeFiatClient.AuthorizeCallCount()).To(BeZero())
+				Expect(c.IsAborted()).To(BeFalse())
+				_, ok := c.Get(core.KeyAuthorizedAccounts)
+				Expect(ok).To(BeFalse())
+			})
+		})
+
+		When("fiatClient.Authorize returns an error", func() {
+			BeforeEach(func() {
+				fakeFiatClient.AuthorizeReturns(fiat.Response{}, errors.New("fake error"))
+			})
+
+			It("returns status unauthorized", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusUnauthorized))
+				Expect(c.Errors[0].Error()).To(Equal("fake error"))
+				Expect(c.IsAborted()).To(BeTrue())
+			})
+		})
+
+		When("accounts are requested", func() {
+			It("only keeps the requested accounts the user can read", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(c.IsAborted()).To(BeFalse())
+				Expect(c.MustGet(core.KeyAuthorizedAccounts)).To(Equal([]string{"account1"}))
+			})
+		})
+
+		When("no accounts are requested", func() {
+			BeforeEach(func() {
+				r.Header.Del("X-Spinnaker-Accounts")
+			})
+
+			It("keeps all accounts the user can read", func() {
+				Expect(c.Writer.Status()).To(Equal(http.StatusOK))
+				Expect(c.IsAborted()).To(BeFalse())
+				Expect(c.MustGet(core.KeyAuthorizedAccounts)).To(Equal([]string{"account1", "account4"}))
 			})
 		})
 	})
