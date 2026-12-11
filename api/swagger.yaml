@@ -495,7 +495,7 @@ components:
           example: "gke_np-platforms-cd-thd_us-east1_np-us-east1-np"
         host:
           type: "string"
-          description: "The https URL of the kubernetes cluster's control plane. Its host must be listed in KUBERNETES_PROVIDER_ALLOWED_HOSTS, otherwise the provider is refused"
+          description: "The https URL of the kubernetes cluster's control plane (a host without a scheme is treated as https). Its host must be listed in KUBERNETES_PROVIDER_ALLOWED_HOSTS, otherwise the provider is refused"
           example: "https://34.73.20.115"
         caData:
           type: "string"
