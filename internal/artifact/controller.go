@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"cloud.google.com/go/storage"
@@ -226,6 +227,11 @@ func allowlistFor(ac Credentials, defaults ...string) (*hostguard.Allowlist, err
 
 	if len(hosts) == 0 {
 		hosts = defaults
+	}
+
+	// GitHub redirects archive downloads to codeload.github.com.
+	if slices.Contains(hosts, "github.com") && !slices.Contains(hosts, "codeload.github.com") {
+		hosts = append(hosts, "codeload.github.com")
 	}
 
 	allowlist, err := hostguard.New(hosts...)

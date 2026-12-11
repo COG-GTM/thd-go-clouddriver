@@ -1,6 +1,7 @@
 package artifact_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -408,6 +409,25 @@ var _ = Describe("Controller", func() {
 				Expect(errors.As(err, &nae)).To(BeTrue())
 				Expect(*allowedRequests).To(Equal(1))
 				Expect(*attackerRequests).To(BeZero())
+			})
+		})
+
+		When("the account's baseURL is github.com", func() {
+			BeforeEach(func() {
+				dir = writeCredentials(`{"name": "github-git-repo", "types": ["git/repo"], "token": "fake-token", "baseURL": "https://github.com"}`)
+				accountName = "github-git-repo"
+				cc, err = NewCredentialsController(dir)
+				Expect(err).To(BeNil())
+			})
+
+			It("allows GitHub's archive download host", func() {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://codeload.github.com/o/r/tar.gz/master", nil)
+				_, err := gitRepoClient.Do(req)
+				var nae *hostguard.NotAllowedError
+				Expect(errors.As(err, &nae)).To(BeFalse())
+				Expect(errors.Is(err, context.Canceled)).To(BeTrue())
 			})
 		})
 
