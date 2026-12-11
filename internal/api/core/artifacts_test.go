@@ -774,6 +774,22 @@ var _ = Describe("Artifacts", func() {
 				})
 			})
 
+			When("an upstream sends a malformed signed redirect", func() {
+				BeforeEach(func() {
+					fakeFileServer.RouteToHandler(http.MethodGet, "/hello", func(w http.ResponseWriter, r *http.Request) {
+						w.Header().Set("Location", "http://[::1:bad/file?X-Amz-Signature=secret-sig")
+						w.WriteHeader(http.StatusFound)
+					})
+				})
+
+				It("does not return the signature", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("invalid redirect Location header"))
+					Expect(ce.Message).ToNot(ContainSubstring("secret-sig"))
+				})
+			})
+
 			When("an allowed signed redirect fails", func() {
 				BeforeEach(func() {
 					fakeFileServer.RouteToHandler(http.MethodGet, "/hello",

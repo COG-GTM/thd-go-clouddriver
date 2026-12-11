@@ -411,8 +411,8 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 // fetchError responds with 400 when an artifact fetch was refused because its
 // destination is outside the artifact account's allowed hosts. It reports only
 // the refusal, since the wrapping *url.Error repeats the full redirect target.
-// Other errors drop the query and fragment of the URL they name, which may be
-// a signed redirect target.
+// Other errors drop the query and fragment of the URL they name, and any raw
+// Location header, which may be a signed redirect target.
 func fetchError(c *gin.Context, err error) {
 	var notAllowed *hostguard.NotAllowedError
 	if errors.As(err, &notAllowed) {
@@ -427,6 +427,11 @@ func fetchError(c *gin.Context, err error) {
 			urlErr.URL = ""
 		} else {
 			urlErr.URL = (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
+		}
+
+		// net/http quotes the raw Location header when it cannot parse it.
+		if strings.Contains(urlErr.Err.Error(), "Location header") {
+			urlErr.Err = errors.New("invalid redirect Location header")
 		}
 	}
 
