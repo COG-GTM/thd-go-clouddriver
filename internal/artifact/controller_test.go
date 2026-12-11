@@ -512,6 +512,21 @@ var _ = Describe("Controller", func() {
 			})
 		})
 
+		When("the account lists github.com", func() {
+			BeforeEach(func() {
+				dir = writeCredentials(`{"name": "github-http", "types": ["http/file"], "allowedHosts": ["github.com"]}`)
+				accountName = "github-http"
+				cc, err = NewCredentialsController(dir)
+				Expect(err).To(BeNil())
+			})
+
+			It("does not add GitHub's archive download host", func() {
+				_, err := httpClient.Get("https://codeload.github.com/o/r/tar.gz/master")
+				var nae *hostguard.NotAllowedError
+				Expect(errors.As(err, &nae)).To(BeTrue())
+			})
+		})
+
 		When("the account configures no hosts", func() {
 			It("refuses every caller-supplied host", func() {
 				Expect(err).To(BeNil())

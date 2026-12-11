@@ -229,8 +229,9 @@ func allowlistFor(ac Credentials, defaults ...string) (*hostguard.Allowlist, err
 		hosts = defaults
 	}
 
-	// GitHub redirects archive downloads to codeload.github.com.
-	if slices.Contains(hosts, "github.com") && !slices.Contains(hosts, "codeload.github.com") {
+	// GitHub redirects git/repo archive downloads (accounts with defaults) to
+	// codeload.github.com.
+	if len(defaults) > 0 && slices.Contains(hosts, "github.com") && !slices.Contains(hosts, "codeload.github.com") {
 		hosts = append(hosts, "codeload.github.com")
 	}
 
