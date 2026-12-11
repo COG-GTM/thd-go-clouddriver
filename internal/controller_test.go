@@ -427,6 +427,7 @@ var _ = Describe("Controller", func() {
 			BeforeEach(func() {
 				fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 					{
+						Host:   "https://test-host",
 						CAData: "{}",
 					},
 				}, nil)
@@ -435,6 +436,7 @@ var _ = Describe("Controller", func() {
 			It("continues and returns an empty list", func() {
 				Expect(err).To(BeNil())
 				Expect(providers).To(HaveLen(0))
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
 			})
 		})
 
