@@ -228,6 +228,33 @@ var _ = Describe("Allowlist", func() {
 		})
 	})
 
+	Describe("#DialContext", func() {
+		var server *recordingServer
+
+		BeforeEach(func() {
+			server = newRecordingServer(nil)
+		})
+
+		AfterEach(func() {
+			server.Close()
+		})
+
+		It("allows an explicitly listed address on any port", func() {
+			allowlist, _ = New("127.0.0.1")
+			conn, err := allowlist.DialContext(context.Background(), "tcp", server.Listener.Addr().String())
+			Expect(err).To(BeNil())
+			conn.Close()
+		})
+
+		It("refuses ports an IP entry does not list", func() {
+			allowlist, _ = New("127.0.0.1:1")
+			_, err := allowlist.DialContext(context.Background(), "tcp", server.Listener.Addr().String())
+			var nae *NotAllowedError
+			Expect(errors.As(err, &nae)).To(BeTrue())
+			Expect(nae.Reason).To(ContainSubstring("port"))
+		})
+	})
+
 	Describe("#Wrap", func() {
 		It("refuses requests to foreign hosts before calling the next RoundTripper", func() {
 			allowlist, _ = New("k8s.example.com")

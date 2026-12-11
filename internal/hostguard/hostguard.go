@@ -238,7 +238,7 @@ func (a *Allowlist) DialContext(ctx context.Context, network, address string) (n
 		Timeout:   30 * time.Second,
 		KeepAlive: 30 * time.Second,
 		Control: func(_, addr string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(addr)
+			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
 				return err
 			}
@@ -250,6 +250,10 @@ func (a *Allowlist) DialContext(ctx context.Context, network, address string) (n
 
 			if err := a.CheckIP(ip); err != nil {
 				return &NotAllowedError{Destination: addr, Reason: err.Error()}
+			}
+
+			if !a.portAllowed(ip.String(), port) {
+				return &NotAllowedError{Destination: addr, Reason: "port is not allowed for this address"}
 			}
 
 			return nil
