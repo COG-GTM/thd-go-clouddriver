@@ -192,9 +192,11 @@ var _ = Describe("Search", func() {
 					},
 					{
 						Name: "account2",
+						Host: "https://test-host",
 					},
 					{
 						Name: "account3",
+						Host: "https://test-host",
 					},
 				}
 				fakeSQLClient.ListKubernetesProvidersReturns(providers, nil)
