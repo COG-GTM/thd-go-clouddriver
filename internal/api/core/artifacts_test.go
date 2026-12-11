@@ -340,6 +340,20 @@ var _ = Describe("Artifacts", func() {
 				})
 			})
 
+			When("the reference escapes the base URL to another host", func() {
+				BeforeEach(func() {
+					body = &bytes.Buffer{}
+					body.Write([]byte(fmt.Sprintf(payloadRequestFetchGithubFileArtifact, fakeGithubClient.BaseURL.String()+"https://attacker.example.com")))
+					createRequest(http.MethodPut)
+				})
+
+				It("returns bad request without sending the token elsewhere", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not the base URL host"))
+				})
+			})
+
 			When("creating the github request returns an error", func() {
 				BeforeEach(func() {
 					fakeGithubClient.BaseURL, err = url.Parse(strings.TrimSuffix(fakeGithubClient.BaseURL.String(), "/"))

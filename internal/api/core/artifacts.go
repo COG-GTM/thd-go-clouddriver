@@ -202,6 +202,12 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 			return
 		}
 
+		if req.URL.Host != gc.BaseURL.Host {
+			clouddriver.Error(c, http.StatusBadRequest, fmt.Errorf("content URL host %s is not the base URL host %s",
+				req.URL.Host, gc.BaseURL.Host))
+			return
+		}
+
 		branch := "master"
 		if a.Version != "" {
 			branch = a.Version
