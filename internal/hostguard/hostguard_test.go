@@ -204,9 +204,10 @@ var _ = Describe("Allowlist", func() {
 			allowlist, err = New(allowed.Server.Listener.Addr().String())
 			Expect(err).To(BeNil())
 			_, err := allowlist.NewClient("").Get(allowed.URL + "/redirect")
-			Expect(err).ToNot(BeNil())
-			Expect(err.Error()).ToNot(ContainSubstring("secret-sig"))
-			Expect(err.Error()).ToNot(ContainSubstring("frag"))
+			var nae *NotAllowedError
+			Expect(errors.As(err, &nae)).To(BeTrue())
+			Expect(nae.Error()).ToNot(ContainSubstring("secret-sig"))
+			Expect(nae.Error()).ToNot(ContainSubstring("frag"))
 		})
 
 		It("refuses to dial internal addresses an allowed name resolves to", func() {

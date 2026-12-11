@@ -256,7 +256,7 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 
 		resp, err := gc.Get(url)
 		if err != nil {
-			clouddriver.Error(c, fetchErrorStatus(err), err)
+			fetchError(c, err)
 			return
 		}
 		defer resp.Body.Close()
@@ -379,7 +379,7 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 
 		resp, err := hc.Get(a.Reference)
 		if err != nil {
-			clouddriver.Error(c, fetchErrorStatus(err), err)
+			fetchError(c, err)
 			return
 		}
 		defer resp.Body.Close()
@@ -401,13 +401,15 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 	}
 }
 
-// fetchErrorStatus returns 400 when an artifact fetch was refused because its
-// destination is outside the artifact account's allowed hosts.
-func fetchErrorStatus(err error) int {
+// fetchError responds with 400 when an artifact fetch was refused because its
+// destination is outside the artifact account's allowed hosts. It reports only
+// the refusal, since the wrapping *url.Error repeats the full redirect target.
+func fetchError(c *gin.Context, err error) {
 	var notAllowed *hostguard.NotAllowedError
 	if errors.As(err, &notAllowed) {
-		return http.StatusBadRequest
+		clouddriver.Error(c, http.StatusBadRequest, notAllowed)
+		return
 	}
 
-	return http.StatusInternalServerError
+	clouddriver.Error(c, http.StatusInternalServerError, err)
 }
