@@ -164,7 +164,7 @@ var _ = Describe("Controller", func() {
 			BeforeEach(func() {
 				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 					Name:          "test-name",
-					Host:          "http://test-host",
+					Host:          "http://user:s3cret@test-host",
 					CAData:        "12341234",
 					TokenProvider: "test-token-provider",
 				}, nil)
@@ -173,6 +173,10 @@ var _ = Describe("Controller", func() {
 			It("returns an error without fetching a token", func() {
 				Expect(err).ToNot(BeNil())
 				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+			})
+
+			It("does not echo the stored URL in the error", func() {
+				Expect(err.Error()).ToNot(ContainSubstring("s3cret"))
 			})
 		})
 

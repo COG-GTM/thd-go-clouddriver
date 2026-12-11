@@ -2,6 +2,7 @@ package internal
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -48,11 +49,11 @@ func (cc *Controller) ValidateKubernetesProviderHost(host string) (*url.URL, err
 
 	u, err := url.Parse(host)
 	if err != nil {
-		return nil, fmt.Errorf("invalid kubernetes provider host %q: %v", host, err)
+		return nil, errors.New("invalid kubernetes provider host")
 	}
 
 	if u.Scheme != "https" {
-		return nil, fmt.Errorf("kubernetes provider host %q must use https", host)
+		return nil, fmt.Errorf("kubernetes provider host must use https, not %q", u.Scheme)
 	}
 
 	return u, cc.KubernetesProviderAllowlist.CheckURL(u)
