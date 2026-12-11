@@ -218,7 +218,7 @@ func allowlistFor(ac Credentials, defaults ...string) (*hostguard.Allowlist, err
 	if ac.BaseURL != "" {
 		u, err := url.Parse(ac.BaseURL)
 		if err != nil || u.Host == "" {
-			return nil, fmt.Errorf("artifact account %s has invalid \"baseURL\" %q", ac.Name, ac.BaseURL)
+			return nil, fmt.Errorf("artifact account %s has invalid \"baseURL\"", ac.Name)
 		}
 
 		hosts = append(hosts, u.Host)
