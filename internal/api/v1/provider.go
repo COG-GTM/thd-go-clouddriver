@@ -176,7 +176,7 @@ func (cc *Controller) validate(p kubernetes.Provider) error {
 		return fmt.Errorf("error decoding base64 CA data: %s", err.Error())
 	}
 
-	err = cc.ValidateKubernetesProviderHost(p.Host)
+	_, err = cc.ValidateKubernetesProviderHost(p.Host)
 	if err != nil {
 		return fmt.Errorf("error validating host: %s", err.Error())
 	}

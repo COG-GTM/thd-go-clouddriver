@@ -176,6 +176,22 @@ var _ = Describe("Controller", func() {
 			})
 		})
 
+		When("the provider host was stored without a scheme", func() {
+			BeforeEach(func() {
+				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
+					Name:          "test-name",
+					Host:          "test-host:6443",
+					TokenProvider: "test-token-provider",
+				}, nil)
+			})
+
+			It("uses it over https", func() {
+				Expect(err).To(BeNil())
+				config := fakeKubernetesController.NewClientArgsForCall(0)
+				Expect(config.Host).To(Equal("https://test-host:6443"))
+			})
+		})
+
 		When("no provider allowlist is configured", func() {
 			BeforeEach(func() {
 				c.KubernetesProviderAllowlist = nil

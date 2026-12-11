@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strings"
 	"time"
 
 	"k8s.io/client-go/rest"
@@ -37,35 +38,39 @@ type Controller struct {
 	KubernetesProviderAllowlist *hostguard.Allowlist
 }
 
-// ValidateKubernetesProviderHost returns an error unless host is an https
-// URL whose host is in the operator-configured provider allowlist.
-func (cc *Controller) ValidateKubernetesProviderHost(host string) error {
+// ValidateKubernetesProviderHost returns the provider's API server URL, or an
+// error unless it is an https URL whose host is in the operator-configured
+// provider allowlist. Hosts without a scheme are treated as https.
+func (cc *Controller) ValidateKubernetesProviderHost(host string) (*url.URL, error) {
+	if !strings.Contains(host, "://") {
+		host = "https://" + host
+	}
+
 	u, err := url.Parse(host)
 	if err != nil {
-		return fmt.Errorf("invalid kubernetes provider host %q: %v", host, err)
+		return nil, fmt.Errorf("invalid kubernetes provider host %q: %v", host, err)
 	}
 
 	if u.Scheme != "https" {
-		return fmt.Errorf("kubernetes provider host %q must use https", host)
+		return nil, fmt.Errorf("kubernetes provider host %q must use https", host)
 	}
 
-	return cc.KubernetesProviderAllowlist.CheckURL(u)
+	return u, cc.KubernetesProviderAllowlist.CheckURL(u)
 }
 
 // KubernetesRestConfig validates the provider's host against the provider
 // allowlist and only then fetches a token from arcade and builds a
 // rest.Config. Every request made with the config, including redirects, is
-// refused unless it targets the provider's own host.
+// refused unless it targets the provider's own host and port.
 func (cc *Controller) KubernetesRestConfig(provider kubernetes.Provider,
 	timeout time.Duration) (*rest.Config, error) {
-	if err := cc.ValidateKubernetesProviderHost(provider.Host); err != nil {
+	u, err := cc.ValidateKubernetesProviderHost(provider.Host)
+	if err != nil {
 		return nil, fmt.Errorf("internal: refusing kubernetes provider %s: %w", provider.Name, err)
 	}
 
-	// Pin requests, including redirects, to the provider's own host so its
-	// token never reaches another allowed host.
-	u, _ := url.Parse(provider.Host)
-
+	// Pin requests, including redirects, to the provider's own host and port
+	// so its token never reaches another allowed host or listener.
 	port := u.Port()
 	if port == "" {
 		port = "443"
@@ -92,7 +97,7 @@ func (cc *Controller) KubernetesRestConfig(provider kubernetes.Provider,
 	}
 
 	config := &rest.Config{
-		Host:        provider.Host,
+		Host:        u.String(),
 		BearerToken: token,
 		TLSClientConfig: rest.TLSClientConfig{
 			CAData: cd,
