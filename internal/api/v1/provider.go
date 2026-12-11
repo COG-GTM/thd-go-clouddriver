@@ -176,6 +176,11 @@ func (cc *Controller) validate(p kubernetes.Provider) error {
 		return fmt.Errorf("error decoding base64 CA data: %s", err.Error())
 	}
 
+	_, err = cc.ValidateKubernetesProviderHost(p.Host)
+	if err != nil {
+		return fmt.Errorf("error validating host: %s", err.Error())
+	}
+
 	_, err = cc.ArcadeClient.Token(p.TokenProvider)
 	if err != nil {
 		return fmt.Errorf("error getting token: %s", err.Error())

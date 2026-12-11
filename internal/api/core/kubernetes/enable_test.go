@@ -208,7 +208,7 @@ var _ = Describe("Enable", func() {
 		BeforeEach(func() {
 			fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 				Name:       "test-name",
-				Host:       "test-host",
+				Host:       "https://test-host",
 				Namespaces: []string{"test-ns", "test-ns-2"},
 			}, nil)
 			enableManifestRequest.ManifestName = "clusterRole my-role"

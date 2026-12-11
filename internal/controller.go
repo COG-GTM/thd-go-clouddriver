@@ -2,7 +2,11 @@ package internal
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strings"
 	"time"
 
 	"k8s.io/client-go/rest"
@@ -11,6 +15,7 @@ import (
 	"github.com/homedepot/go-clouddriver/internal/artifact"
 	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/front50"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	"github.com/homedepot/go-clouddriver/internal/sql"
 	clouddriver "github.com/homedepot/go-clouddriver/pkg"
@@ -29,6 +34,83 @@ type Controller struct {
 	Front50Client                 front50.Client
 	KubernetesController          kubernetes.Controller
 	SQLClient                     sql.Client
+	// KubernetesProviderAllowlist lists the API server hosts that providers
+	// may point at. Provider hosts outside it never receive credentials.
+	KubernetesProviderAllowlist *hostguard.Allowlist
+}
+
+// ValidateKubernetesProviderHost returns the provider's API server URL, or an
+// error unless it is an https URL whose host is in the operator-configured
+// provider allowlist. Hosts without a scheme are treated as https.
+func (cc *Controller) ValidateKubernetesProviderHost(host string) (*url.URL, error) {
+	if !strings.Contains(host, "://") {
+		host = "https://" + host
+	}
+
+	u, err := url.Parse(host)
+	if err != nil {
+		return nil, errors.New("invalid kubernetes provider host")
+	}
+
+	if u.Scheme != "https" {
+		return nil, fmt.Errorf("kubernetes provider host must use https, not %q", u.Scheme)
+	}
+
+	return u, cc.KubernetesProviderAllowlist.CheckURL(u)
+}
+
+// KubernetesRestConfig validates the provider's host against the provider
+// allowlist and only then fetches a token from arcade and builds a
+// rest.Config. Every request made with the config, including redirects, is
+// refused unless it targets the provider's own host and port.
+func (cc *Controller) KubernetesRestConfig(provider kubernetes.Provider,
+	timeout time.Duration) (*rest.Config, error) {
+	u, err := cc.ValidateKubernetesProviderHost(provider.Host)
+	if err != nil {
+		return nil, fmt.Errorf("internal: refusing kubernetes provider %s: %w", provider.Name, err)
+	}
+
+	// Pin requests, including redirects, to the provider's own host and port
+	// so its token never reaches another allowed host or listener.
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+
+	pinned, err := hostguard.New(net.JoinHostPort(u.Hostname(), port))
+	if err != nil {
+		return nil, fmt.Errorf("internal: refusing kubernetes provider %s: %w", provider.Name, err)
+	}
+
+	pinned.HTTPSOnly = true
+
+	// Decode the provider's CA data.
+	cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+	if err != nil {
+		return nil, fmt.Errorf("internal: error decoding provider CA data: %v", err)
+	}
+
+	// Grab the auth token from arcade.
+	token, err := cc.ArcadeClient.Token(provider.TokenProvider)
+	if err != nil {
+		return nil, fmt.Errorf("internal: error getting token from arcade for provider %s: %v",
+			provider.TokenProvider, err)
+	}
+
+	config := &rest.Config{
+		Host:        u.String(),
+		BearerToken: token,
+		TLSClientConfig: rest.TLSClientConfig{
+			CAData: cd,
+		},
+		WrapTransport: pinned.Wrap,
+	}
+
+	if timeout > 0 {
+		config.Timeout = timeout
+	}
+
+	return config, nil
 }
 
 // KubernetesProvider returns a kubernetes provider instance
@@ -49,29 +131,9 @@ func (cc *Controller) KubernetesProviderWithTimeout(account string,
 		return nil, fmt.Errorf("internal: error getting kubernetes provider %s: %v", account, err)
 	}
 
-	// Decode the provider's CA data.
-	cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+	config, err := cc.KubernetesRestConfig(provider, timeout)
 	if err != nil {
-		return nil, fmt.Errorf("internal: error decoding provider CA data: %v", err)
-	}
-
-	// Grab the auth token from arcade.
-	token, err := cc.ArcadeClient.Token(provider.TokenProvider)
-	if err != nil {
-		return nil, fmt.Errorf("internal: error getting token from arcade for provider %s: %v",
-			provider.TokenProvider, err)
-	}
-
-	config := &rest.Config{
-		Host:        provider.Host,
-		BearerToken: token,
-		TLSClientConfig: rest.TLSClientConfig{
-			CAData: cd,
-		},
-	}
-
-	if timeout > 0 {
-		config.Timeout = timeout
+		return nil, err
 	}
 
 	client, err := cc.KubernetesController.NewClient(config)
@@ -115,33 +177,11 @@ func (cc *Controller) KubernetesProvidersForAccountsWithTimeout(accounts []strin
 			continue
 		}
 
-		// Decode the provider's CA data.
-		cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+		config, err := cc.KubernetesRestConfig(provider, timeout)
 		if err != nil {
-			clouddriver.Log(fmt.Errorf("internal: error decoding provider CA data: %v", err))
+			clouddriver.Log(err)
 
 			continue
-		}
-
-		// Grab the auth token from arcade.
-		token, err := cc.ArcadeClient.Token(provider.TokenProvider)
-		if err != nil {
-			clouddriver.Log(fmt.Errorf("internal: error getting token from arcade for provider %s: %v",
-				provider.TokenProvider, err))
-
-			continue
-		}
-
-		config := &rest.Config{
-			Host:        provider.Host,
-			BearerToken: token,
-			TLSClientConfig: rest.TLSClientConfig{
-				CAData: cd,
-			},
-		}
-
-		if timeout > 0 {
-			config.Timeout = timeout
 		}
 
 		client, err := cc.KubernetesController.NewClient(config)
@@ -180,33 +220,12 @@ func (cc *Controller) AllKubernetesProvidersWithTimeout(timeout time.Duration) (
 
 	for _, provider := range providers {
 		provider := provider
-		// Decode the provider's CA data.
-		cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+
+		config, err := cc.KubernetesRestConfig(provider, timeout)
 		if err != nil {
-			clouddriver.Log(fmt.Errorf("internal: error decoding provider CA data: %v", err))
+			clouddriver.Log(err)
 
 			continue
-		}
-
-		// Grab the auth token from arcade.
-		token, err := cc.ArcadeClient.Token(provider.TokenProvider)
-		if err != nil {
-			clouddriver.Log(fmt.Errorf("internal: error getting token from arcade for provider %s: %v",
-				provider.TokenProvider, err))
-
-			continue
-		}
-
-		config := &rest.Config{
-			Host:        provider.Host,
-			BearerToken: token,
-			TLSClientConfig: rest.TLSClientConfig{
-				CAData: cd,
-			},
-		}
-
-		if timeout > 0 {
-			config.Timeout = timeout
 		}
 
 		client, err := cc.KubernetesController.NewClient(config)

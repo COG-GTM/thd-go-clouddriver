@@ -3,15 +3,19 @@ package artifact
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"cloud.google.com/go/storage"
 	"github.com/google/go-github/v32/github"
 	"github.com/homedepot/go-clouddriver/internal/helm"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/option"
 )
@@ -58,7 +62,15 @@ type Credentials struct {
 	Enterprise bool   `json:"enterprise,omitempty"`
 	// GCS Object config.
 	JSONPath string `json:"jsonPath,omitempty"`
+	// AllowedHosts lists the hosts git/repo and http/file artifacts may be
+	// fetched from, in addition to the host of BaseURL. Requests to any
+	// other host are refused before credentials are attached.
+	AllowedHosts []string `json:"allowedHosts,omitempty"`
 }
+
+// defaultGitRepoHosts are used for git/repo accounts that configure neither
+// baseURL nor allowedHosts. GitHub serves archives from codeload.github.com.
+var defaultGitRepoHosts = []string{"github.com", "codeload.github.com"}
 
 const (
 	defaultConfigDir = "/opt/spinnaker/artifacts/config"
@@ -144,6 +156,36 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 							&oauth2.Token{AccessToken: ac.Token},
 						)
 						tc = oauth2.NewClient(ctx, ts)
+						// Follow redirects only on the original origin, so the token
+						// is never re-sent to another scheme or host.
+						port := func(u *url.URL) string {
+							if p := u.Port(); p != "" {
+								return p
+							}
+
+							if u.Scheme == "https" {
+								return "443"
+							}
+
+							return "80"
+						}
+						tc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+							orig := via[0].URL
+							if req.URL.Scheme != orig.Scheme ||
+								!strings.EqualFold(req.URL.Hostname(), orig.Hostname()) ||
+								port(req.URL) != port(orig) {
+								return &hostguard.NotAllowedError{
+									Destination: (&url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}).String(),
+									Reason:      "redirect leaves the original origin",
+								}
+							}
+
+							if len(via) >= 10 {
+								return errors.New("stopped after 10 redirects")
+							}
+
+							return nil
+						}
 					}
 
 					if ac.Enterprise {
@@ -163,19 +205,12 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 					}
 
 				case TypeGitRepo:
-					var tc *http.Client
-
-					if ac.Token != "" {
-						ctx := context.Background()
-						ts := oauth2.StaticTokenSource(
-							&oauth2.Token{AccessToken: ac.Token},
-						)
-						tc = oauth2.NewClient(ctx, ts)
-					} else {
-						tc = http.DefaultClient
+					allowlist, err := allowlistFor(ac, defaultGitRepoHosts...)
+					if err != nil {
+						return nil, err
 					}
 
-					cc.gitRepoClients[ac.Name] = tc
+					cc.gitRepoClients[ac.Name] = allowlist.NewClient(ac.Token)
 
 				case TypeHelmChart:
 					if ac.Repository == "" {
@@ -191,7 +226,12 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 					cc.helmClients[ac.Name] = helmClient
 
 				case TypeHTTPFile:
-					cc.httpClients[ac.Name] = http.DefaultClient
+					allowlist, err := allowlistFor(ac)
+					if err != nil {
+						return nil, err
+					}
+
+					cc.httpClients[ac.Name] = allowlist.NewClient("")
 				}
 			}
 
@@ -200,6 +240,38 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 	}
 
 	return &cc, nil
+}
+
+// allowlistFor returns the hosts an account may send requests to: its
+// allowedHosts plus the host of its baseURL, or defaults if neither is set.
+func allowlistFor(ac Credentials, defaults ...string) (*hostguard.Allowlist, error) {
+	hosts := append([]string{}, ac.AllowedHosts...)
+
+	if ac.BaseURL != "" {
+		u, err := url.Parse(ac.BaseURL)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("artifact account %s has invalid \"baseURL\"", ac.Name)
+		}
+
+		hosts = append(hosts, u.Host)
+	}
+
+	if len(hosts) == 0 {
+		hosts = defaults
+	}
+
+	// GitHub redirects git/repo archive downloads (accounts with defaults) to
+	// codeload.github.com.
+	if len(defaults) > 0 && slices.Contains(hosts, "github.com") && !slices.Contains(hosts, "codeload.github.com") {
+		hosts = append(hosts, "codeload.github.com")
+	}
+
+	allowlist, err := hostguard.New(hosts...)
+	if err != nil {
+		return nil, fmt.Errorf("artifact account %s: %w", ac.Name, err)
+	}
+
+	return allowlist, nil
 }
 
 type credentialsController struct {

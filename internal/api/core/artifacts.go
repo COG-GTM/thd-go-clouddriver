@@ -6,9 +6,11 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -17,6 +19,7 @@ import (
 	"cloud.google.com/go/storage"
 	"github.com/gin-gonic/gin"
 	"github.com/homedepot/go-clouddriver/internal/artifact"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	clouddriver "github.com/homedepot/go-clouddriver/pkg"
 )
 
@@ -200,6 +203,12 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 			return
 		}
 
+		if req.URL.Scheme != gc.BaseURL.Scheme || req.URL.Host != gc.BaseURL.Host {
+			clouddriver.Error(c, http.StatusBadRequest, fmt.Errorf("content URL %s://%s is not the base URL %s://%s",
+				req.URL.Scheme, req.URL.Host, gc.BaseURL.Scheme, gc.BaseURL.Host))
+			return
+		}
+
 		branch := "master"
 		if a.Version != "" {
 			branch = a.Version
@@ -213,7 +222,7 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 
 		_, err = gc.Do(c, req, &buf)
 		if err != nil {
-			clouddriver.Error(c, http.StatusInternalServerError, err)
+			fetchError(c, err)
 			return
 		}
 
@@ -254,7 +263,7 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 
 		resp, err := gc.Get(url)
 		if err != nil {
-			clouddriver.Error(c, http.StatusInternalServerError, err)
+			fetchError(c, err)
 			return
 		}
 		defer resp.Body.Close()
@@ -377,7 +386,7 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 
 		resp, err := hc.Get(a.Reference)
 		if err != nil {
-			clouddriver.Error(c, http.StatusInternalServerError, err)
+			fetchError(c, err)
 			return
 		}
 		defer resp.Body.Close()
@@ -397,4 +406,34 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 	if err != nil {
 		clouddriver.Error(c, http.StatusInternalServerError, err)
 	}
+}
+
+// fetchError responds with 400 when an artifact fetch was refused because its
+// destination is outside the artifact account's allowed hosts. It reports only
+// the refusal, since the wrapping *url.Error repeats the full redirect target.
+// Other errors drop the query and fragment of the URL they name, and any raw
+// Location header, which may be a signed redirect target.
+func fetchError(c *gin.Context, err error) {
+	var notAllowed *hostguard.NotAllowedError
+	if errors.As(err, &notAllowed) {
+		clouddriver.Error(c, http.StatusBadRequest, notAllowed)
+		return
+	}
+
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		u, parseErr := url.Parse(urlErr.URL)
+		if parseErr != nil {
+			urlErr.URL = ""
+		} else {
+			urlErr.URL = (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
+		}
+
+		// net/http quotes the raw Location header when it cannot parse it.
+		if strings.Contains(urlErr.Err.Error(), "Location header") {
+			urlErr.Err = errors.New("invalid redirect Location header")
+		}
+	}
+
+	clouddriver.Error(c, http.StatusInternalServerError, err)
 }

@@ -9,7 +9,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/google/go-github/v32/github"
 	"github.com/homedepot/go-clouddriver/internal/helm"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/ghttp"
@@ -339,6 +341,60 @@ var _ = Describe("Artifacts", func() {
 				})
 			})
 
+			When("the reference escapes the base URL to another host", func() {
+				BeforeEach(func() {
+					body = &bytes.Buffer{}
+					body.Write([]byte(fmt.Sprintf(payloadRequestFetchGithubFileArtifact, fakeGithubClient.BaseURL.String()+"https://attacker.example.com")))
+					createRequest(http.MethodPut)
+				})
+
+				It("returns bad request without sending the token elsewhere", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not the base URL"))
+				})
+			})
+
+			When("a redirect off the base URL origin is refused", func() {
+				BeforeEach(func() {
+					client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+						return &hostguard.NotAllowedError{Destination: "https://attacker.example.com", Reason: "redirect leaves the original origin"}
+					}}
+					gc, err := github.NewEnterpriseClient(fakeGithubServer.URL(), fakeGithubServer.URL(), client)
+					Expect(err).To(BeNil())
+					fakeArtifactCredentialsController.GitClientForAccountNameReturns(gc, nil)
+					fakeGithubServer.AppendHandlers(ghttp.RespondWith(http.StatusFound, nil,
+						http.Header{"Location": {"https://attacker.example.com/file?X-Amz-Signature=secret-sig"}}))
+				})
+
+				It("returns bad request without the signed URL", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not allowed"))
+					Expect(ce.Message).ToNot(ContainSubstring("secret-sig"))
+				})
+			})
+
+			When("the reference switches scheme on the base URL host", func() {
+				BeforeEach(func() {
+					other := "https"
+					if fakeGithubClient.BaseURL.Scheme == "https" {
+						other = "http"
+					}
+
+					body = &bytes.Buffer{}
+					body.Write([]byte(fmt.Sprintf(payloadRequestFetchGithubFileArtifact,
+						fakeGithubClient.BaseURL.String()+other+"://"+fakeGithubClient.BaseURL.Host)))
+					createRequest(http.MethodPut)
+				})
+
+				It("returns bad request without sending the token", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not the base URL"))
+				})
+			})
+
 			When("creating the github request returns an error", func() {
 				BeforeEach(func() {
 					fakeGithubClient.BaseURL, err = url.Parse(strings.TrimSuffix(fakeGithubClient.BaseURL.String(), "/"))
@@ -400,7 +456,7 @@ var _ = Describe("Artifacts", func() {
 					Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
 					ce := getClouddriverError()
 					Expect(ce.Error).To(HavePrefix("Internal Server Error"))
-					Expect(ce.Message).To(Equal(fmt.Sprintf(`Get "%s/api/v3/repos/homedepot/kubernetes-engine-samples/contents/hello-app/manifests/helloweb-deployment.yaml?ref=master": dial tcp %s: connect: connection refused`, url, addr)))
+					Expect(ce.Message).To(Equal(fmt.Sprintf(`Get "%s/api/v3/repos/homedepot/kubernetes-engine-samples/contents/hello-app/manifests/helloweb-deployment.yaml": dial tcp %s: connect: connection refused`, url, addr)))
 					Expect(ce.Status).To(Equal(http.StatusInternalServerError))
 				})
 			})
@@ -521,6 +577,21 @@ var _ = Describe("Artifacts", func() {
 					Expect(ce.Error).To(HavePrefix("Bad Request"))
 					Expect(ce.Message).To(Equal("error getting http client"))
 					Expect(ce.Status).To(Equal(http.StatusBadRequest))
+				})
+			})
+
+			When("the reference host is outside the account's allowed hosts", func() {
+				BeforeEach(func() {
+					allowlist, err := hostguard.New("allowed.example.com")
+					Expect(err).To(BeNil())
+					fakeArtifactCredentialsController.GitRepoClientForAccountNameReturns(allowlist.NewClient("stored-token"), nil)
+				})
+
+				It("returns bad request without contacting the host", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not allowed"))
+					Expect(fakeFileServer.ReceivedRequests()).To(BeEmpty())
 				})
 			})
 
@@ -691,6 +762,21 @@ var _ = Describe("Artifacts", func() {
 				})
 			})
 
+			When("the reference host is outside the account's allowed hosts", func() {
+				BeforeEach(func() {
+					allowlist, err := hostguard.New("allowed.example.com")
+					Expect(err).To(BeNil())
+					fakeArtifactCredentialsController.HTTPClientForAccountNameReturns(allowlist.NewClient("stored-token"), nil)
+				})
+
+				It("returns bad request without contacting the host", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not allowed"))
+					Expect(fakeFileServer.ReceivedRequests()).To(BeEmpty())
+				})
+			})
+
 			When("the server is not reachable", func() {
 				var url, addr string
 
@@ -706,6 +792,40 @@ var _ = Describe("Artifacts", func() {
 					Expect(ce.Error).To(HavePrefix("Internal Server Error"))
 					Expect(ce.Message).To(Equal(fmt.Sprintf(`Get "%s/hello": dial tcp %s: connect: connection refused`, url, addr)))
 					Expect(ce.Status).To(Equal(http.StatusInternalServerError))
+				})
+			})
+
+			When("an upstream sends a malformed signed redirect", func() {
+				BeforeEach(func() {
+					fakeFileServer.RouteToHandler(http.MethodGet, "/hello", func(w http.ResponseWriter, r *http.Request) {
+						w.Header().Set("Location", "http://[::1:bad/file?X-Amz-Signature=secret-sig")
+						w.WriteHeader(http.StatusFound)
+					})
+				})
+
+				It("does not return the signature", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("invalid redirect Location header"))
+					Expect(ce.Message).ToNot(ContainSubstring("secret-sig"))
+				})
+			})
+
+			When("an allowed signed redirect fails", func() {
+				BeforeEach(func() {
+					fakeFileServer.RouteToHandler(http.MethodGet, "/hello",
+						ghttp.RespondWith(http.StatusFound, nil, http.Header{"Location": {"/file?X-Amz-Signature=secret-sig"}}))
+					fakeFileServer.RouteToHandler(http.MethodGet, "/file", func(w http.ResponseWriter, r *http.Request) {
+						conn, _, _ := w.(http.Hijacker).Hijack()
+						conn.Close()
+					})
+				})
+
+				It("does not return the signature", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("/file"))
+					Expect(ce.Message).ToNot(ContainSubstring("secret-sig"))
 				})
 			})
 

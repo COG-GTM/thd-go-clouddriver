@@ -41,6 +41,12 @@ make build
 export ARCADE_API_KEY=test
 ```
 
+Also allow the Kubernetes API server hosts your providers will use. Providers whose `host` is not in this list are refused.
+
+```bash
+export KUBERNETES_PROVIDER_ALLOWED_HOSTS=test-host
+```
+
 3. Run Go Clouddriver.
 
 ```bash
@@ -94,11 +100,24 @@ curl localhost:7002/credentials | jq
 | `ARCADE_API_KEY`                   | Needed to talk to [Arcade](https://github.com/billiford/arcade). |                                 Required for most operations. |               |
 | `ARTIFACTS_CREDENTIALS_CONFIG_DIR` |         Sets the directory for artifacts configuration.          | Optional. Leave unset to use OSS Clouddriver's Artifacts API. |               |
 | `KUBERNETES_USE_DISK_CACHE`        |  Stores Kubernetes API discovery on disk instead of in-memory.   |                                                               |       `false` |
+| `KUBERNETES_PROVIDER_ALLOWED_HOSTS` | Comma-separated API server hosts (`host`, `host:port`, `*.domain`, IP or CIDR) that Kubernetes providers may use. | Required. Providers must use `https://` (hosts without a scheme are treated as `https://`); hosts outside the list are refused before an Arcade token is fetched. Loopback/private IPs need an explicit IP or CIDR entry. | |
 | `DB_HOST`                          |                Used to connect to MySQL database.                |             If not set will default to local SQLite database. |               |
 | `DB_NAME`                          |                Used to connect to MySQL database.                |             If not set will default to local SQLite database. |               |
 | `DB_PASS`                          |                Used to connect to MySQL database.                |             If not set will default to local SQLite database. |               |
 | `DB_USER`                          |                Used to connect to MySQL database.                |             If not set will default to local SQLite database. |               |
 | `VERBOSE_REQUEST_LOGGING`          |              Logs all incoming request information.              |            Should only be used in non-production for testing. |       `false` |
+
+#### Artifact account destinations
+
+`git/repo` and `http/file` artifact accounts only fetch from the host of their `baseURL` plus any `allowedHosts` entries (same format as `KUBERNETES_PROVIDER_ALLOWED_HOSTS`). Requests elsewhere, to loopback/private/link-local/metadata addresses not explicitly listed, or redirected off those hosts are refused with `400` and no credentials are sent. Guarded clients connect directly and do not use `HTTP(S)_PROXY`.
+
+- `http/file` accounts with neither setting refuse every fetch.
+- `git/repo` accounts with neither setting may only reach `github.com` and `codeload.github.com`; set `baseURL` or `allowedHosts` for GitHub Enterprise or other Git servers.
+
+```json
+{ "name": "git-repo", "types": ["git/repo"], "token": "...", "baseURL": "https://github.example.com" }
+{ "name": "http", "types": ["http/file"], "allowedHosts": ["files.example.com", "*.cdn.example.com"] }
+```
 
 ### MySQL Indexes and Cleanup
 

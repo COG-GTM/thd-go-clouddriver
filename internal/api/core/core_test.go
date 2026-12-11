@@ -21,6 +21,7 @@ import (
 	"github.com/homedepot/go-clouddriver/internal/fiat/fiatfakes"
 	"github.com/homedepot/go-clouddriver/internal/front50/front50fakes"
 	"github.com/homedepot/go-clouddriver/internal/helm/helmfakes"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes/kubernetesfakes"
 	"github.com/homedepot/go-clouddriver/internal/sql/sqlfakes"
@@ -60,7 +61,7 @@ func setup() {
 	fakeSQLClient = &sqlfakes.FakeClient{}
 	fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 		Name:   "test-account",
-		Host:   "http://localhost",
+		Host:   "https://test-host",
 		CAData: "",
 	}, nil)
 	fakeSQLClient.ListKubernetesResourcesByTaskIDReturns([]kubernetes.Resource{
@@ -74,22 +75,22 @@ func setup() {
 	fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 		{
 			Name:   "account1",
-			Host:   "http://localhost",
+			Host:   "https://test-host",
 			CAData: "",
 		},
 		{
 			Name:   "account2",
-			Host:   "http://localhost",
+			Host:   "https://test-host",
 			CAData: "",
 		},
 		{
 			Name:   "account3",
-			Host:   "http://localhost",
+			Host:   "https://test-host",
 			CAData: "",
 		},
 		{
 			Name:   "account4",
-			Host:   "http://localhost",
+			Host:   "https://test-host",
 			CAData: "",
 		},
 	}, nil)
@@ -279,6 +280,7 @@ func setup() {
 	r.Use(setContextErrors())
 
 	c := &internal.Controller{
+		KubernetesProviderAllowlist:   testProviderAllowlist(),
 		ArcadeClient:                  fakeArcadeClient,
 		ArtifactCredentialsController: fakeArtifactCredentialsController,
 		FiatClient:                    fakeFiatClient,
@@ -351,4 +353,15 @@ func setContextErrors() gin.HandlerFunc {
 		c.Errors = []*gin.Error{}
 		c.Next()
 	}
+}
+
+func testProviderAllowlist() *hostguard.Allowlist {
+	allowlist, err := hostguard.New("test-host", "test-host1", "test-host2", "test-host3", "host1", "host2", "*.example.com")
+	if err != nil {
+		panic(err)
+	}
+
+	allowlist.HTTPSOnly = true
+
+	return allowlist
 }

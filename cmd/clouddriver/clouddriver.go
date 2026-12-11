@@ -13,6 +13,7 @@ import (
 	"github.com/homedepot/go-clouddriver/internal/artifact"
 	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/front50"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	"github.com/homedepot/go-clouddriver/internal/sql"
 	ginprometheus "github.com/zsais/go-gin-prometheus"
@@ -51,6 +52,23 @@ func setupArcadeClient() (client arcade.Client) {
 	}
 
 	return client
+}
+
+// setupKubernetesProviderAllowlist reads the comma-separated API server hosts
+// that kubernetes providers may point at. Providers outside it are refused.
+func setupKubernetesProviderAllowlist() *hostguard.Allowlist {
+	allowlist, err := hostguard.New(strings.Split(os.Getenv("KUBERNETES_PROVIDER_ALLOWED_HOSTS"), ",")...)
+	if err != nil {
+		log.Fatal(fmt.Errorf("invalid KUBERNETES_PROVIDER_ALLOWED_HOSTS: %w", err))
+	}
+
+	if allowlist.Empty() {
+		log.Println("[CLOUDDRIVER] WARNING: KUBERNETES_PROVIDER_ALLOWED_HOSTS not set, all kubernetes providers will be refused")
+	}
+
+	allowlist.HTTPSOnly = true
+
+	return allowlist
 }
 
 func setupFiatClient() fiat.Client {
@@ -104,6 +122,7 @@ func init() {
 		FiatClient:                    fiatClient,
 		Front50Client:                 front50Client,
 		KubernetesController:          kubeController,
+		KubernetesProviderAllowlist:   setupKubernetesProviderAllowlist(),
 	}
 
 	server := api.NewServer(r)

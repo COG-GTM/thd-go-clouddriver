@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strings"
@@ -12,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/rest"
 
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	clouddriver "github.com/homedepot/go-clouddriver/pkg"
@@ -146,24 +144,10 @@ func (cc *Controller) listNamespaces(provider kubernetes.Provider,
 	defer wg.Done()
 	defer sendToNsChan(accountNamespacesCh, &provider.Name, &namespaces)
 
-	cd, err := base64.StdEncoding.DecodeString(provider.CAData)
+	config, err := cc.KubernetesRestConfig(provider, 0)
 	if err != nil {
 		clouddriver.Log(err)
 		return
-	}
-
-	token, err := cc.ArcadeClient.Token(provider.TokenProvider)
-	if err != nil {
-		clouddriver.Log(err)
-		return
-	}
-
-	config := &rest.Config{
-		Host:        provider.Host,
-		BearerToken: token,
-		TLSClientConfig: rest.TLSClientConfig{
-			CAData: cd,
-		},
 	}
 
 	client, err := cc.KubernetesController.NewClient(config)

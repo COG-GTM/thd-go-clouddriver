@@ -11,6 +11,7 @@ import (
 	"github.com/homedepot/arcade/pkg/arcadefakes"
 	"github.com/homedepot/go-clouddriver/internal"
 	"github.com/homedepot/go-clouddriver/internal/api"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes/kubernetesfakes"
 	"github.com/homedepot/go-clouddriver/internal/sql/sqlfakes"
@@ -47,7 +48,7 @@ func setup() {
 
 	fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 		Name:   "test-account",
-		Host:   "http://localhost",
+		Host:   "https://test-host",
 		CAData: "",
 	}, nil)
 
@@ -63,9 +64,10 @@ func setup() {
 	r.Use(gin.Recovery())
 
 	c := &internal.Controller{
-		SQLClient:            fakeSQLClient,
-		ArcadeClient:         fakeArcadeClient,
-		KubernetesController: fakeKubeController,
+		KubernetesProviderAllowlist: testProviderAllowlist(),
+		SQLClient:                   fakeSQLClient,
+		ArcadeClient:                fakeArcadeClient,
+		KubernetesController:        fakeKubeController,
 	}
 	// Create server.
 	server := api.NewServer(r)
@@ -213,4 +215,15 @@ func doRequest() {
 func validateResponse(expected string) {
 	actual, _ := io.ReadAll(res.Body)
 	Expect(actual).To(MatchJSON(expected), "correct body")
+}
+
+func testProviderAllowlist() *hostguard.Allowlist {
+	allowlist, err := hostguard.New("test-host", "test-host1", "test-host2", "test-host3", "host1", "host2", "*.example.com")
+	if err != nil {
+		panic(err)
+	}
+
+	allowlist.HTTPSOnly = true
+
+	return allowlist
 }
