@@ -23,9 +23,11 @@ var _ = Describe("Project", func() {
 			fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 				{
 					Name: "test-account-1",
+					Host: "https://test-host",
 				},
 				{
 					Name: "test-account-2",
+					Host: "https://test-host",
 				},
 			}, nil)
 			fakeFront50Client.ProjectReturns(front50.Response{

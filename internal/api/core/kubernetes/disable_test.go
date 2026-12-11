@@ -229,7 +229,7 @@ var _ = Describe("Disable", func() {
 			ns := "test-ns"
 			fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 				Name:       "test-name",
-				Host:       "test-host",
+				Host:       "https://test-host",
 				Namespaces: []string{ns},
 			}, nil)
 			disableManifestRequest.ManifestName = "clusterRole my-role"
@@ -245,7 +245,7 @@ var _ = Describe("Disable", func() {
 		BeforeEach(func() {
 			fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 				Name:       "test-name",
-				Host:       "test-host",
+				Host:       "https://test-host",
 				Namespaces: []string{"test-ns", "test-ns-2"},
 			}, nil)
 			disableManifestRequest.ManifestName = "clusterRole my-role"

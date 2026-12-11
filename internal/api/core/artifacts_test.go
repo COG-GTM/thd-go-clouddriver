@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/homedepot/go-clouddriver/internal/helm"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/ghttp"
@@ -524,6 +525,21 @@ var _ = Describe("Artifacts", func() {
 				})
 			})
 
+			When("the reference host is outside the account's allowed hosts", func() {
+				BeforeEach(func() {
+					allowlist, err := hostguard.New("allowed.example.com")
+					Expect(err).To(BeNil())
+					fakeArtifactCredentialsController.GitRepoClientForAccountNameReturns(allowlist.NewClient("stored-token"), nil)
+				})
+
+				It("returns bad request without contacting the host", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not allowed"))
+					Expect(fakeFileServer.ReceivedRequests()).To(BeEmpty())
+				})
+			})
+
 			When("the server is not reachable", func() {
 				var url, addr string
 
@@ -688,6 +704,21 @@ var _ = Describe("Artifacts", func() {
 					Expect(ce.Error).To(HavePrefix("Bad Request"))
 					Expect(ce.Message).To(Equal("error getting http client"))
 					Expect(ce.Status).To(Equal(http.StatusBadRequest))
+				})
+			})
+
+			When("the reference host is outside the account's allowed hosts", func() {
+				BeforeEach(func() {
+					allowlist, err := hostguard.New("allowed.example.com")
+					Expect(err).To(BeNil())
+					fakeArtifactCredentialsController.HTTPClientForAccountNameReturns(allowlist.NewClient("stored-token"), nil)
+				})
+
+				It("returns bad request without contacting the host", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not allowed"))
+					Expect(fakeFileServer.ReceivedRequests()).To(BeEmpty())
 				})
 			})
 

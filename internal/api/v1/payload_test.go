@@ -6,7 +6,7 @@ const payloadBadRequest = `{
 
 const payloadRequestKubernetesProviders = `{
 						"name": "test-name",
-						"host": "test-host",
+						"host": "https://test-host",
 						"namespaces": [
           				  "ns1",
          				  "ns2"
@@ -24,7 +24,7 @@ const payloadRequestKubernetesProviders = `{
 
 const payloadRequestKubernetesProvidersEmptyNamespace = `{
 					"name": "test-name",
-					"host": "test-host",
+					"host": "https://test-host",
 					"caData": "dGVzdC1jYS1kYXRhCg==",
 					"namespace": "  ",
 					"permissions": {
@@ -39,7 +39,7 @@ const payloadRequestKubernetesProvidersEmptyNamespace = `{
 
 const payloadRequestKubernetesUpdateProvidersExistingNamespaces = `{
 					"name": "test-name",
-					"host": "test-host",
+					"host": "https://test-host",
 					"caData": "dGVzdC1jYS1kYXRhCg==",
 					"namespace": "deprecated-field",
 					"namespaces": ["n1", "n2", "n3"],
@@ -55,7 +55,7 @@ const payloadRequestKubernetesUpdateProvidersExistingNamespaces = `{
 
 const payloadRequestKubernetesProviderDeprecatedNamespace = `{
 					"name": "test-name",
-					"host": "test-host",
+					"host": "https://test-host",
 					"caData": "dGVzdC1jYS1kYXRhCg==",
 					"namespace": "deprecated-field",
 					"permissions": {
@@ -70,7 +70,7 @@ const payloadRequestKubernetesProviderDeprecatedNamespace = `{
 
 const payloadRequestKubernetesProvidersMultipleNamespaces = `{
 					"name": "test-name",
-					"host": "test-host",
+					"host": "https://test-host",
 					"caData": "dGVzdC1jYS1kYXRhCg==",
 					"namespaces": ["n1", "n2", "n3"],
 					"permissions": {
@@ -85,7 +85,7 @@ const payloadRequestKubernetesProvidersMultipleNamespaces = `{
 
 const payloadRequestKubernetesProvidersBadCAData = `{
 						"name": "test-name",
-						"host": "test-host",
+						"host": "https://test-host",
 						"caData": "test-ca-data",
 						"permissions": {
 						  "read": [
@@ -99,7 +99,7 @@ const payloadRequestKubernetesProvidersBadCAData = `{
 
 const payloadRequestKubernetesProvidersMissingReadGroup = `{
 					"name": "test-name",
-					"host": "test-host",
+					"host": "https://test-host",
 					"caData": "dGVzdC1jYS1kYXRhCg==",
 					"permissions": {
 						"read": [
@@ -141,7 +141,7 @@ const payloadErrorMissingReadGroup = `{
 
 const payloadKubernetesProviderCreated = `{
             "name": "test-name",
-            "host": "test-host",
+            "host": "https://test-host",
 			"namespaces": [
 				"ns1",
 				"ns2"
@@ -159,7 +159,7 @@ const payloadKubernetesProviderCreated = `{
 
 const payloadKubernetesProviderCreatedNoNamespace = `{
             "name": "test-name",
-            "host": "test-host",
+            "host": "https://test-host",
             "caData": "dGVzdC1jYS1kYXRhCg==",
             "permissions": {
               "read": [
@@ -173,7 +173,7 @@ const payloadKubernetesProviderCreatedNoNamespace = `{
 
 const payloadKubernetesProviderCreatedWithDeprecatedNamespace = `{
             "name": "test-name",
-            "host": "test-host",
+            "host": "https://test-host",
             "caData": "dGVzdC1jYS1kYXRhCg==",
 			"namespaces": ["deprecated-field"],
             "permissions": {
@@ -189,7 +189,7 @@ const payloadKubernetesProviderCreatedWithDeprecatedNamespace = `{
 const payloadListKubernetesProviders = `[
 						{
 							"name": "test-name1",
-							"host": "test-host1",
+							"host": "https://test-host1",
 							"caData": "dGVzdC1jYS1kYXRhCg==",
 							"permissions": {
 								"read": [
@@ -202,7 +202,7 @@ const payloadListKubernetesProviders = `[
 						},
 						{
 							"name": "test-name2",
-							"host": "test-host2",
+							"host": "https://test-host2",
 							"caData": "dGVzdC1jYS1kYXRhCg==",
 							"namespaces": ["test-namespace"],
 							"permissions": {
@@ -216,7 +216,7 @@ const payloadListKubernetesProviders = `[
 						},
 						{
 							"name": "test-name3",
-							"host": "test-host3",
+							"host": "https://test-host3",
 							"caData": "dGVzdC1jYS1kYXRhCg==",
 							"namespaces": ["test-namespace"],
 							"permissions": {

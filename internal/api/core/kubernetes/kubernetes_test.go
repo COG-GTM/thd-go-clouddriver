@@ -9,6 +9,7 @@ import (
 	"github.com/homedepot/arcade/pkg/arcadefakes"
 	"github.com/homedepot/go-clouddriver/internal"
 	"github.com/homedepot/go-clouddriver/internal/artifact"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	clouddriver "github.com/homedepot/go-clouddriver/pkg"
 
@@ -51,21 +52,21 @@ func setup() {
 
 	clusterScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://test-host",
 		CAData:     "",
 		Namespaces: nil,
 	}
 
 	namespaceScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://test-host",
 		CAData:     "",
 		Namespaces: []string{providerNamespace},
 	}
 
 	multipleNamespaceScopedProvider = kubernetes.Provider{
 		Name:       "test-account",
-		Host:       "http://localhost",
+		Host:       "https://test-host",
 		CAData:     "",
 		Namespaces: []string{providerNamespace, providerNamespace2},
 	}
@@ -108,9 +109,10 @@ func setup() {
 	fakeKubeController.NewClientReturns(fakeKubeClient, nil)
 
 	ic := &internal.Controller{
-		ArcadeClient:         fakeArcadeClient,
-		SQLClient:            fakeSQLClient,
-		KubernetesController: fakeKubeController,
+		KubernetesProviderAllowlist: testProviderAllowlist(),
+		ArcadeClient:                fakeArcadeClient,
+		SQLClient:                   fakeSQLClient,
+		KubernetesController:        fakeKubeController,
 	}
 	kubernetesController = &Controller{ic}
 
@@ -316,4 +318,15 @@ func newRunJobRequest() RunJobRequest {
 		Alias:         "alias",
 		Account:       "test-account",
 	}
+}
+
+func testProviderAllowlist() *hostguard.Allowlist {
+	allowlist, err := hostguard.New("test-host", "test-host1", "test-host2", "test-host3", "host1", "host2", "*.example.com")
+	if err != nil {
+		panic(err)
+	}
+
+	allowlist.HTTPSOnly = true
+
+	return allowlist
 }

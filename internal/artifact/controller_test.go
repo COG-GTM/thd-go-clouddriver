@@ -1,15 +1,21 @@
 package artifact_test
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
+	"path/filepath"
 
 	"cloud.google.com/go/storage"
 	"github.com/google/go-github/v32/github"
 	. "github.com/homedepot/go-clouddriver/internal/artifact"
 	"github.com/homedepot/go-clouddriver/internal/helm"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -336,6 +342,85 @@ var _ = Describe("Controller", func() {
 				Expect(err).To(BeNil())
 				Expect(gitRepoClient).ToNot(BeNil())
 			})
+
+			It("refuses a caller-supplied host outside the account configuration without sending the token", func() {
+				attacker, requests, auth := newCapturingServer()
+				defer attacker.Close()
+
+				_, err := gitRepoClient.Get(attacker.URL + "/archive/master.tar.gz")
+				Expect(err).ToNot(BeNil())
+				var nae *hostguard.NotAllowedError
+				Expect(errors.As(err, &nae)).To(BeTrue())
+				Expect(*requests).To(BeZero())
+				Expect(*auth).To(BeEmpty())
+			})
+
+			It("refuses the cloud metadata service", func() {
+				_, err := gitRepoClient.Get("http://169.254.169.254/latest/meta-data/archive/master.tar.gz")
+				Expect(err).ToNot(BeNil())
+				var nae *hostguard.NotAllowedError
+				Expect(errors.As(err, &nae)).To(BeTrue())
+			})
+		})
+
+		When("the account configures allowedHosts", func() {
+			var allowed, attacker *httptest.Server
+			var allowedRequests, attackerRequests *int
+			var allowedAuth, attackerAuth *string
+
+			BeforeEach(func() {
+				attacker, attackerRequests, attackerAuth = newCapturingServer()
+				allowed, allowedRequests, allowedAuth = newCapturingServer(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/redirect/archive/master.tar.gz" {
+						http.Redirect(w, r, attacker.URL+"/stolen", http.StatusFound)
+					}
+				})
+				dir = writeCredentials(fmt.Sprintf(`{"name": "allowed-git-repo", "types": ["git/repo"], "token": "fake-token", "allowedHosts": ["%s"]}`,
+					hostOfURL(allowed.URL)))
+				accountName = "allowed-git-repo"
+				cc, err = NewCredentialsController(dir)
+				Expect(err).To(BeNil())
+			})
+
+			AfterEach(func() {
+				allowed.Close()
+				attacker.Close()
+			})
+
+			It("sends the token to the configured host", func() {
+				resp, err := gitRepoClient.Get(allowed.URL + "/repo/archive/master.tar.gz")
+				Expect(err).To(BeNil())
+				resp.Body.Close()
+				Expect(*allowedRequests).To(Equal(1))
+				Expect(*allowedAuth).To(Equal("Bearer fake-token"))
+			})
+
+			It("refuses other hosts without sending the token", func() {
+				_, err := gitRepoClient.Get(attacker.URL + "/repo/archive/master.tar.gz")
+				Expect(err).ToNot(BeNil())
+				Expect(*attackerRequests).To(BeZero())
+				Expect(*attackerAuth).To(BeEmpty())
+			})
+
+			It("does not follow redirects off the configured host", func() {
+				_, err := gitRepoClient.Get(allowed.URL + "/redirect/archive/master.tar.gz")
+				Expect(err).ToNot(BeNil())
+				var nae *hostguard.NotAllowedError
+				Expect(errors.As(err, &nae)).To(BeTrue())
+				Expect(*allowedRequests).To(Equal(1))
+				Expect(*attackerRequests).To(BeZero())
+			})
+		})
+
+		When("the account has an invalid allowedHosts entry", func() {
+			BeforeEach(func() {
+				dir = writeCredentials(`{"name": "bad", "types": ["git/repo"], "allowedHosts": ["10.0.0.0/99"]}`)
+			})
+
+			It("returns an error", func() {
+				_, err = NewCredentialsController(dir)
+				Expect(err).ToNot(BeNil())
+			})
 		})
 
 		When("it succeeds", func() {
@@ -408,6 +493,20 @@ var _ = Describe("Controller", func() {
 			})
 		})
 
+		When("the account configures no hosts", func() {
+			It("refuses every caller-supplied host", func() {
+				Expect(err).To(BeNil())
+				attacker, requests, _ := newCapturingServer()
+				defer attacker.Close()
+
+				_, err := httpClient.Get(attacker.URL + "/hello")
+				Expect(err).ToNot(BeNil())
+				var nae *hostguard.NotAllowedError
+				Expect(errors.As(err, &nae)).To(BeTrue())
+				Expect(*requests).To(BeZero())
+			})
+		})
+
 		When("it succeeds", func() {
 			It("succeeds", func() {
 				Expect(err).To(BeNil())
@@ -416,3 +515,30 @@ var _ = Describe("Controller", func() {
 		})
 	})
 })
+
+// newCapturingServer counts requests and records the last Authorization header.
+func newCapturingServer(handlers ...http.HandlerFunc) (*httptest.Server, *int, *string) {
+	requests, auth := new(int), new(string)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*requests++
+		*auth = r.Header.Get("Authorization")
+
+		for _, h := range handlers {
+			h(w, r)
+		}
+	}))
+
+	return server, requests, auth
+}
+
+func hostOfURL(raw string) string {
+	u, _ := url.Parse(raw)
+	return u.Host
+}
+
+func writeCredentials(content string) string {
+	dir := GinkgoT().TempDir()
+	Expect(os.WriteFile(filepath.Join(dir, "credentials.json"), []byte(content), 0o600)).To(Succeed())
+
+	return dir
+}

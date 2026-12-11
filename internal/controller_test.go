@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net/http"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/homedepot/arcade/pkg/arcadefakes"
 	"github.com/homedepot/go-clouddriver/internal"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes/kubernetesfakes"
 	"github.com/homedepot/go-clouddriver/internal/sql/sqlfakes"
@@ -43,20 +45,20 @@ var _ = Describe("Controller", func() {
 
 		fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
 			Name:          "test-name",
-			Host:          "test-host",
+			Host:          "https://test-host",
 			CAData:        "12341234",
 			TokenProvider: "test-token-provider",
 		}, nil)
 		fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 			{
 				Name:          "test-name1",
-				Host:          "test-host1",
+				Host:          "https://test-host1",
 				CAData:        "12341234",
 				TokenProvider: "test-token-provider1",
 			},
 			{
 				Name:          "test-name2",
-				Host:          "test-host2",
+				Host:          "https://test-host2",
 				CAData:        "56785678",
 				TokenProvider: "test-token-provider2",
 			},
@@ -66,9 +68,10 @@ var _ = Describe("Controller", func() {
 		fakeKubernetesController.NewClientsetReturns(fakeKubernetesClientset, nil)
 
 		c = &internal.Controller{
-			ArcadeClient:         fakeArcadeClient,
-			KubernetesController: fakeKubernetesController,
-			SQLClient:            fakeSQLClient,
+			KubernetesProviderAllowlist: testProviderAllowlist(),
+			ArcadeClient:                fakeArcadeClient,
+			KubernetesController:        fakeKubernetesController,
+			SQLClient:                   fakeSQLClient,
 		}
 		log.SetOutput(io.Discard)
 	})
@@ -82,7 +85,7 @@ var _ = Describe("Controller", func() {
 			Expect(err).To(BeNil())
 			Expect(provider).ToNot(BeNil())
 			Expect(provider.Name).To(Equal("test-name"))
-			Expect(provider.Host).To(Equal("test-host"))
+			Expect(provider.Host).To(Equal("https://test-host"))
 			Expect(provider.CAData).To(Equal("12341234"))
 			Expect(provider.TokenProvider).To(Equal("test-token-provider"))
 			Expect(provider.Client).ToNot(BeNil())
@@ -111,6 +114,7 @@ var _ = Describe("Controller", func() {
 		When("the ca data is bad", func() {
 			BeforeEach(func() {
 				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
+					Host:   "https://test-host",
 					CAData: "{}",
 				}, nil)
 			})
@@ -118,6 +122,86 @@ var _ = Describe("Controller", func() {
 			It("returns an error", func() {
 				Expect(err).ToNot(BeNil())
 				Expect(err.Error()).To(Equal("internal: error decoding provider CA data: illegal base64 data at input byte 0"))
+			})
+		})
+
+		When("the provider host is not in the provider allowlist", func() {
+			BeforeEach(func() {
+				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
+					Name:          "test-name",
+					Host:          "https://attacker.example.org",
+					CAData:        "12341234",
+					TokenProvider: "test-token-provider",
+				}, nil)
+			})
+
+			It("returns an error without fetching or attaching a token", func() {
+				Expect(err).ToNot(BeNil())
+				Expect(err.Error()).To(ContainSubstring("refusing kubernetes provider test-name"))
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+				Expect(fakeKubernetesController.NewClientCallCount()).To(BeZero())
+				Expect(fakeKubernetesController.NewClientsetCallCount()).To(BeZero())
+			})
+		})
+
+		When("the provider host is the cloud metadata service", func() {
+			BeforeEach(func() {
+				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
+					Name:          "test-name",
+					Host:          "https://169.254.169.254",
+					CAData:        "12341234",
+					TokenProvider: "test-token-provider",
+				}, nil)
+			})
+
+			It("returns an error without fetching a token", func() {
+				Expect(err).ToNot(BeNil())
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+			})
+		})
+
+		When("the provider host uses http", func() {
+			BeforeEach(func() {
+				fakeSQLClient.GetKubernetesProviderReturns(kubernetes.Provider{
+					Name:          "test-name",
+					Host:          "http://test-host",
+					CAData:        "12341234",
+					TokenProvider: "test-token-provider",
+				}, nil)
+			})
+
+			It("returns an error without fetching a token", func() {
+				Expect(err).ToNot(BeNil())
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+			})
+		})
+
+		When("no provider allowlist is configured", func() {
+			BeforeEach(func() {
+				c.KubernetesProviderAllowlist = nil
+			})
+
+			It("refuses every provider without fetching a token", func() {
+				Expect(err).ToNot(BeNil())
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+			})
+		})
+
+		When("the client follows a redirect to a foreign host", func() {
+			It("refuses the request before it is sent", func() {
+				Expect(err).To(BeNil())
+				config := fakeKubernetesController.NewClientArgsForCall(0)
+				Expect(config.WrapTransport).ToNot(BeNil())
+				sent := false
+				rt := config.WrapTransport(roundTripperFunc(func(*http.Request) (*http.Response, error) {
+					sent = true
+					return nil, nil
+				}))
+				req, _ := http.NewRequest(http.MethodGet, "https://attacker.example.org/api/v1/namespaces", nil)
+				req.Header.Set("Authorization", "Bearer token")
+				_, err := rt.RoundTrip(req)
+				Expect(err).ToNot(BeNil())
+				Expect(sent).To(BeFalse())
 			})
 		})
 
@@ -158,7 +242,7 @@ var _ = Describe("Controller", func() {
 			Expect(err).To(BeNil())
 			Expect(provider).ToNot(BeNil())
 			Expect(provider.Name).To(Equal("test-name"))
-			Expect(provider.Host).To(Equal("test-host"))
+			Expect(provider.Host).To(Equal("https://test-host"))
 			Expect(provider.CAData).To(Equal("12341234"))
 			Expect(provider.TokenProvider).To(Equal("test-token-provider"))
 			Expect(provider.Client).ToNot(BeNil())
@@ -198,10 +282,12 @@ var _ = Describe("Controller", func() {
 				fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
 					{
 						Name:   "test-name1",
+						Host:   "https://test-host1",
 						CAData: "{}",
 					},
 					{
 						Name:   "test-name2",
+						Host:   "https://test-host2",
 						CAData: "12341234",
 					},
 				}, nil)
@@ -246,6 +332,33 @@ var _ = Describe("Controller", func() {
 			})
 		})
 
+		When("a provider host is not in the provider allowlist", func() {
+			BeforeEach(func() {
+				fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{
+					{
+						Name:          "test-name1",
+						Host:          "https://attacker.example.org",
+						CAData:        "12341234",
+						TokenProvider: "test-token-provider1",
+					},
+					{
+						Name:          "test-name2",
+						Host:          "https://test-host2",
+						CAData:        "56785678",
+						TokenProvider: "test-token-provider2",
+					},
+				}, nil)
+			})
+
+			It("skips it without fetching its token", func() {
+				Expect(err).To(BeNil())
+				Expect(providers).To(HaveLen(1))
+				Expect(providers[0].Name).To(Equal("test-name2"))
+				Expect(fakeArcadeClient.TokenCallCount()).To(Equal(1))
+				Expect(fakeArcadeClient.TokenArgsForCall(0)).To(Equal("test-token-provider2"))
+			})
+		})
+
 		When("a subset of accounts are requested", func() {
 			BeforeEach(func() {
 				accounts = []string{
@@ -259,7 +372,7 @@ var _ = Describe("Controller", func() {
 				Expect(providers).To(HaveLen(1))
 				Expect(providers[0]).ToNot(BeNil())
 				Expect(providers[0].Name).To(Equal("test-name2"))
-				Expect(providers[0].Host).To(Equal("test-host2"))
+				Expect(providers[0].Host).To(Equal("https://test-host2"))
 				Expect(providers[0].CAData).To(Equal("56785678"))
 				Expect(providers[0].TokenProvider).To(Equal("test-token-provider2"))
 				Expect(providers[0].Client).ToNot(BeNil())
@@ -276,13 +389,13 @@ var _ = Describe("Controller", func() {
 			Expect(providers[0]).ToNot(BeNil())
 			Expect(providers[1]).ToNot(BeNil())
 			Expect(providers[0].Name).To(Equal("test-name1"))
-			Expect(providers[0].Host).To(Equal("test-host1"))
+			Expect(providers[0].Host).To(Equal("https://test-host1"))
 			Expect(providers[0].CAData).To(Equal("12341234"))
 			Expect(providers[0].TokenProvider).To(Equal("test-token-provider1"))
 			Expect(providers[0].Client).ToNot(BeNil())
 			Expect(providers[0].Clientset).ToNot(BeNil())
 			Expect(providers[1].Name).To(Equal("test-name2"))
-			Expect(providers[1].Host).To(Equal("test-host2"))
+			Expect(providers[1].Host).To(Equal("https://test-host2"))
 			Expect(providers[1].CAData).To(Equal("56785678"))
 			Expect(providers[1].TokenProvider).To(Equal("test-token-provider2"))
 			Expect(providers[1].Client).ToNot(BeNil())
@@ -365,13 +478,13 @@ var _ = Describe("Controller", func() {
 			Expect(providers[0]).ToNot(BeNil())
 			Expect(providers[1]).ToNot(BeNil())
 			Expect(providers[0].Name).To(Equal("test-name1"))
-			Expect(providers[0].Host).To(Equal("test-host1"))
+			Expect(providers[0].Host).To(Equal("https://test-host1"))
 			Expect(providers[0].CAData).To(Equal("12341234"))
 			Expect(providers[0].TokenProvider).To(Equal("test-token-provider1"))
 			Expect(providers[0].Client).ToNot(BeNil())
 			Expect(providers[0].Clientset).ToNot(BeNil())
 			Expect(providers[1].Name).To(Equal("test-name2"))
-			Expect(providers[1].Host).To(Equal("test-host2"))
+			Expect(providers[1].Host).To(Equal("https://test-host2"))
 			Expect(providers[1].CAData).To(Equal("56785678"))
 			Expect(providers[1].TokenProvider).To(Equal("test-token-provider2"))
 			Expect(providers[1].Client).ToNot(BeNil())
@@ -383,3 +496,18 @@ var _ = Describe("Controller", func() {
 		})
 	})
 })
+
+func testProviderAllowlist() *hostguard.Allowlist {
+	allowlist, err := hostguard.New("test-host", "test-host1", "test-host2", "test-host3", "host1", "host2", "*.example.com")
+	if err != nil {
+		panic(err)
+	}
+
+	allowlist.HTTPSOnly = true
+
+	return allowlist
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

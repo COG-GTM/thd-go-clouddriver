@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"net/http"
+	"strings"
 
 	// . "github.com/homedepot/go-clouddriver/internal/api/v1"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
@@ -55,6 +56,35 @@ var _ = Describe("Provider", func() {
 			It("returns status bad request", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
 				validateResponse(payloadErrorDecodingBase64)
+			})
+		})
+
+		When("the host is not in the provider allowlist", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(strings.Replace(payloadRequestKubernetesProviders, "https://test-host", "https://attacker.example.org", 1)))
+				createRequest(http.MethodPost)
+			})
+
+			It("returns status bad request without fetching a token or saving the provider", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+				Expect(fakeSQLClient.DeleteKubernetesProviderCallCount()).To(BeZero())
+				Expect(fakeSQLClient.CreateKubernetesProviderCallCount()).To(BeZero())
+			})
+		})
+
+		When("the host is a link-local metadata address", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(strings.Replace(payloadRequestKubernetesProviders, "https://test-host", "https://169.254.169.254", 1)))
+				createRequest(http.MethodPost)
+			})
+
+			It("returns status bad request without fetching a token", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+				Expect(fakeSQLClient.CreateKubernetesProviderCallCount()).To(BeZero())
 			})
 		})
 
@@ -206,6 +236,35 @@ var _ = Describe("Provider", func() {
 			})
 		})
 
+		When("the host is not in the provider allowlist", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(strings.Replace(payloadRequestKubernetesProviders, "https://test-host", "https://attacker.example.org", 1)))
+				createRequest(http.MethodPut)
+			})
+
+			It("returns status bad request without fetching a token or saving the provider", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+				Expect(fakeSQLClient.DeleteKubernetesProviderCallCount()).To(BeZero())
+				Expect(fakeSQLClient.CreateKubernetesProviderCallCount()).To(BeZero())
+			})
+		})
+
+		When("the host is a link-local metadata address", func() {
+			BeforeEach(func() {
+				body = &bytes.Buffer{}
+				body.Write([]byte(strings.Replace(payloadRequestKubernetesProviders, "https://test-host", "https://169.254.169.254", 1)))
+				createRequest(http.MethodPut)
+			})
+
+			It("returns status bad request without fetching a token", func() {
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(fakeArcadeClient.TokenCallCount()).To(BeZero())
+				Expect(fakeSQLClient.CreateKubernetesProviderCallCount()).To(BeZero())
+			})
+		})
+
 		When("the token provider is invalid", func() {
 			BeforeEach(func() {
 				fakeArcadeClient.TokenReturns("", errors.New("unsupported token provider"))
@@ -330,7 +389,7 @@ var _ = Describe("Provider", func() {
 			setup()
 			testProvider := kubernetes.Provider{
 				Name:       "test-name",
-				Host:       "test-host",
+				Host:       "https://test-host",
 				Namespaces: []string{"ns1", "ns2"},
 				CAData:     "dGVzdC1jYS1kYXRhCg==",
 				Permissions: kubernetes.ProviderPermissions{
@@ -389,7 +448,7 @@ var _ = Describe("Provider", func() {
 			testProviders := []kubernetes.Provider{
 				{
 					Name:   "test-name1",
-					Host:   "test-host1",
+					Host:   "https://test-host1",
 					CAData: "dGVzdC1jYS1kYXRhCg==",
 					Permissions: kubernetes.ProviderPermissions{
 						Read:  []string{"gg_test1"},
@@ -398,7 +457,7 @@ var _ = Describe("Provider", func() {
 				},
 				{
 					Name:      "test-name2",
-					Host:      "test-host2",
+					Host:      "https://test-host2",
 					CAData:    "dGVzdC1jYS1kYXRhCg==",
 					Namespace: &namespace,
 					Permissions: kubernetes.ProviderPermissions{
@@ -408,7 +467,7 @@ var _ = Describe("Provider", func() {
 				},
 				{
 					Name:       "test-name3",
-					Host:       "test-host3",
+					Host:       "https://test-host3",
 					CAData:     "dGVzdC1jYS1kYXRhCg==",
 					Namespaces: []string{namespace},
 					Permissions: kubernetes.ProviderPermissions{

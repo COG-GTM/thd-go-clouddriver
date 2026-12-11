@@ -24,6 +24,7 @@ var _ = Describe("Search", func() {
 			accountsHeader = "account1"
 			provider := kubernetes.Provider{
 				Name: "account1",
+				Host: "https://test-host",
 			}
 			fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{provider}, nil)
 		})
@@ -134,6 +135,7 @@ var _ = Describe("Search", func() {
 			BeforeEach(func() {
 				d := "default"
 				provider.Name = "account1"
+				provider.Host = "https://test-host"
 				provider.Namespaces = []string{d}
 				fakeSQLClient.ListKubernetesProvidersReturns([]kubernetes.Provider{provider}, nil)
 			})
@@ -186,6 +188,7 @@ var _ = Describe("Search", func() {
 				providers := []kubernetes.Provider{
 					{
 						Name: "account1",
+						Host: "https://test-host",
 					},
 					{
 						Name: "account2",
@@ -211,7 +214,7 @@ var _ = Describe("Search", func() {
 					i := i
 					p := kubernetes.Provider{
 						Name:        fmt.Sprintf("provider-%d", i),
-						Host:        fmt.Sprintf("host-%d", i),
+						Host:        fmt.Sprintf("https://host-%d.example.com", i),
 						CAData:      "dGVzdAo=",
 						BearerToken: "some.bearer.token",
 						Permissions: kubernetes.ProviderPermissions{

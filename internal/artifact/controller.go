@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"cloud.google.com/go/storage"
 	"github.com/google/go-github/v32/github"
 	"github.com/homedepot/go-clouddriver/internal/helm"
+	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/option"
 )
@@ -58,7 +60,15 @@ type Credentials struct {
 	Enterprise bool   `json:"enterprise,omitempty"`
 	// GCS Object config.
 	JSONPath string `json:"jsonPath,omitempty"`
+	// AllowedHosts lists the hosts git/repo and http/file artifacts may be
+	// fetched from, in addition to the host of BaseURL. Requests to any
+	// other host are refused before credentials are attached.
+	AllowedHosts []string `json:"allowedHosts,omitempty"`
 }
+
+// defaultGitRepoHosts are used for git/repo accounts that configure neither
+// baseURL nor allowedHosts. GitHub serves archives from codeload.github.com.
+var defaultGitRepoHosts = []string{"github.com", "codeload.github.com"}
 
 const (
 	defaultConfigDir = "/opt/spinnaker/artifacts/config"
@@ -163,19 +173,12 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 					}
 
 				case TypeGitRepo:
-					var tc *http.Client
-
-					if ac.Token != "" {
-						ctx := context.Background()
-						ts := oauth2.StaticTokenSource(
-							&oauth2.Token{AccessToken: ac.Token},
-						)
-						tc = oauth2.NewClient(ctx, ts)
-					} else {
-						tc = http.DefaultClient
+					allowlist, err := allowlistFor(ac, defaultGitRepoHosts...)
+					if err != nil {
+						return nil, err
 					}
 
-					cc.gitRepoClients[ac.Name] = tc
+					cc.gitRepoClients[ac.Name] = allowlist.NewClient(ac.Token)
 
 				case TypeHelmChart:
 					if ac.Repository == "" {
@@ -191,7 +194,12 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 					cc.helmClients[ac.Name] = helmClient
 
 				case TypeHTTPFile:
-					cc.httpClients[ac.Name] = http.DefaultClient
+					allowlist, err := allowlistFor(ac)
+					if err != nil {
+						return nil, err
+					}
+
+					cc.httpClients[ac.Name] = allowlist.NewClient("")
 				}
 			}
 
@@ -200,6 +208,32 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 	}
 
 	return &cc, nil
+}
+
+// allowlistFor returns the hosts an account may send requests to: its
+// allowedHosts plus the host of its baseURL, or defaults if neither is set.
+func allowlistFor(ac Credentials, defaults ...string) (*hostguard.Allowlist, error) {
+	hosts := append([]string{}, ac.AllowedHosts...)
+
+	if ac.BaseURL != "" {
+		u, err := url.Parse(ac.BaseURL)
+		if err != nil || u.Host == "" {
+			return nil, fmt.Errorf("artifact account %s has invalid \"baseURL\" %q", ac.Name, ac.BaseURL)
+		}
+
+		hosts = append(hosts, u.Host)
+	}
+
+	if len(hosts) == 0 {
+		hosts = defaults
+	}
+
+	allowlist, err := hostguard.New(hosts...)
+	if err != nil {
+		return nil, fmt.Errorf("artifact account %s: %w", ac.Name, err)
+	}
+
+	return allowlist, nil
 }
 
 type credentialsController struct {
