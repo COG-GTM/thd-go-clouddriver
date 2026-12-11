@@ -18,6 +18,7 @@ import (
 	"github.com/homedepot/go-clouddriver/internal/api"
 	"github.com/homedepot/go-clouddriver/internal/artifact"
 	"github.com/homedepot/go-clouddriver/internal/artifact/artifactfakes"
+	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/fiat/fiatfakes"
 	"github.com/homedepot/go-clouddriver/internal/front50/front50fakes"
 	"github.com/homedepot/go-clouddriver/internal/helm/helmfakes"
@@ -223,6 +224,20 @@ func setup() {
 
 	fakeArcadeClient = &arcadefakes.FakeClient{}
 	fakeFiatClient = &fiatfakes.FakeClient{}
+	fakeFiatResponse := fiat.Response{}
+	for _, account := range []string{"account1", "spin-cluster-account", "test-account", "test-account-1", "test-account-name"} {
+		fakeFiatResponse.Accounts = append(fakeFiatResponse.Accounts, fiat.Account{
+			Name:           account,
+			Authorizations: []string{"READ", "WRITE"},
+		})
+	}
+	for _, app := range []string{"test-application", "test-spinnaker-app1", "test-spinnaker-app2", "a", "b", "c"} {
+		fakeFiatResponse.Applications = append(fakeFiatResponse.Applications, fiat.Application{
+			Name:           app,
+			Authorizations: []string{"READ", "WRITE"},
+		})
+	}
+	fakeFiatClient.AuthorizeReturns(fakeFiatResponse, nil)
 	fakeFront50Client = &front50fakes.FakeClient{}
 
 	fakeHelmClient = &helmfakes.FakeClient{}
@@ -306,6 +321,7 @@ func teardown() {
 func createRequest(method string) {
 	req, _ = http.NewRequest(method, uri, io.NopCloser(body))
 	req.Header.Set("API-Key", "test")
+	req.Header.Set("X-Spinnaker-User", "test-user")
 }
 
 func doRequest() {

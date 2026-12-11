@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +41,10 @@ type PageResult struct {
 	Cluster        string `json:"cluster,omitempty"`
 }
 
+// KeyAuthorizedAccounts is the context key under which the auth middleware
+// stores the accounts the user is authorized to search.
+const KeyAuthorizedAccounts = `AuthorizedAccounts`
+
 var unsupportedKinds = []string{
 	"applications",
 	"instances",
@@ -58,8 +61,8 @@ func (cc *Controller) Search(c *gin.Context) {
 	namespace := c.Query("q")
 	// The "type" query param is the kubernetes kind.
 	kind := c.Query("type")
-	// Get all accounts the user has access to.
-	accounts := strings.Split(c.GetHeader("X-Spinnaker-Accounts"), ",")
+	// Get all accounts the user has access to, as verified by the auth middleware.
+	accounts := c.GetStringSlice(KeyAuthorizedAccounts)
 
 	if kind == "" || namespace == "" {
 		clouddriver.Error(c, http.StatusBadRequest,

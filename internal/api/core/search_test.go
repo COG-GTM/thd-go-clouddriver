@@ -11,6 +11,7 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/homedepot/go-clouddriver/internal/api/core"
+	"github.com/homedepot/go-clouddriver/internal/fiat"
 	"github.com/homedepot/go-clouddriver/internal/kubernetes"
 )
 
@@ -225,9 +226,12 @@ var _ = Describe("Search", func() {
 					}
 					providers = append(providers, p)
 				}
+				fakeFiatResponse := fiat.Response{}
 				for _, p := range providers {
 					accountsHeader = fmt.Sprintf("%s,%s", accountsHeader, p.Name)
+					fakeFiatResponse.Accounts = append(fakeFiatResponse.Accounts, fiat.Account{Name: p.Name, Authorizations: []string{"READ"}})
 				}
+				fakeFiatClient.AuthorizeReturns(fakeFiatResponse, nil)
 				fakeSQLClient.ListKubernetesProvidersReturns(providers, nil)
 			})
 
