@@ -754,6 +754,24 @@ var _ = Describe("Artifacts", func() {
 				})
 			})
 
+			When("an allowed signed redirect fails", func() {
+				BeforeEach(func() {
+					fakeFileServer.RouteToHandler(http.MethodGet, "/hello",
+						ghttp.RespondWith(http.StatusFound, nil, http.Header{"Location": {"/file?X-Amz-Signature=secret-sig"}}))
+					fakeFileServer.RouteToHandler(http.MethodGet, "/file", func(w http.ResponseWriter, r *http.Request) {
+						conn, _, _ := w.(http.Hijacker).Hijack()
+						conn.Close()
+					})
+				})
+
+				It("does not return the signature", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("/file"))
+					Expect(ce.Message).ToNot(ContainSubstring("secret-sig"))
+				})
+			})
+
 			When("it succeeds", func() {
 				BeforeEach(func() {
 					fakeFileServer.AppendHandlers(ghttp.CombineHandlers(
