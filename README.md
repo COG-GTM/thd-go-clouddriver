@@ -41,6 +41,12 @@ make build
 export ARCADE_API_KEY=test
 ```
 
+Also allow the Kubernetes API server hosts your providers will use. Providers whose `host` is not in this list are refused.
+
+```bash
+export KUBERNETES_PROVIDER_ALLOWED_HOSTS=test-host
+```
+
 3. Run Go Clouddriver.
 
 ```bash
