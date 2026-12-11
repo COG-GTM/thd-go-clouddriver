@@ -155,6 +155,7 @@ var _ = Describe("Authorization", func() {
 
 			It("ignores the client-supplied accounts and returns no results", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				Expect(res.Header.Get("Vary")).To(ContainSubstring("X-Spinnaker-User"))
 				b, _ := io.ReadAll(res.Body)
 				sr := core.SearchResponse{}
 				Expect(json.Unmarshal(b, &sr)).To(Succeed())

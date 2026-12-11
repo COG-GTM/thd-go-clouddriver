@@ -12,6 +12,7 @@ const (
 	cacheControlMaxAge30     = 30
 	cacheControlMaxAge60     = 60
 	headerXSpinnakerAccounts = "X-Spinnaker-Accounts"
+	headerXSpinnakerUser     = "X-Spinnaker-User"
 )
 
 // Server hold the gin engine and any clients we need for the API.
@@ -121,7 +122,7 @@ func (s *Server) Setup() {
 
 		// Generic search endpoint.
 		// https://github.com/spinnaker/clouddriver/blob/0524d08f6bcf775c469a0576a79b2679b5653325/clouddriver-web/src/main/groovy/com/netflix/spinnaker/clouddriver/controllers/SearchController.groovy#L55
-		api.GET("/search", middleware.CacheControl(cacheControlMaxAge30), middleware.Vary(headerXSpinnakerAccounts), mc.AuthAccounts("READ"), c.Search)
+		api.GET("/search", middleware.CacheControl(cacheControlMaxAge30), middleware.Vary(headerXSpinnakerAccounts, headerXSpinnakerUser), mc.AuthAccounts("READ"), c.Search)
 
 		// Not implemented.
 		//
