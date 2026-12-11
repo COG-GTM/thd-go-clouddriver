@@ -205,6 +205,22 @@ var _ = Describe("Controller", func() {
 			})
 		})
 
+		When("the client follows a redirect to another allowed host", func() {
+			It("refuses the request before the token is sent", func() {
+				Expect(err).To(BeNil())
+				config := fakeKubernetesController.NewClientArgsForCall(0)
+				sent := false
+				rt := config.WrapTransport(roundTripperFunc(func(*http.Request) (*http.Response, error) {
+					sent = true
+					return nil, nil
+				}))
+				req, _ := http.NewRequest(http.MethodGet, "https://test-host1/api/v1/namespaces", nil)
+				_, err := rt.RoundTrip(req)
+				Expect(err).ToNot(BeNil())
+				Expect(sent).To(BeFalse())
+			})
+		})
+
 		When("getting the arcade token returns an error", func() {
 			BeforeEach(func() {
 				fakeArcadeClient.TokenReturns("", errors.New("error getting token"))

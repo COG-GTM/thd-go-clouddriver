@@ -54,12 +54,23 @@ func (cc *Controller) ValidateKubernetesProviderHost(host string) error {
 // KubernetesRestConfig validates the provider's host against the provider
 // allowlist and only then fetches a token from arcade and builds a
 // rest.Config. Every request made with the config, including redirects, is
-// checked against the allowlist again before it is sent.
+// refused unless it targets the provider's own host.
 func (cc *Controller) KubernetesRestConfig(provider kubernetes.Provider,
 	timeout time.Duration) (*rest.Config, error) {
 	if err := cc.ValidateKubernetesProviderHost(provider.Host); err != nil {
 		return nil, fmt.Errorf("internal: refusing kubernetes provider %s: %w", provider.Name, err)
 	}
+
+	// Pin requests, including redirects, to the provider's own host so its
+	// token never reaches another allowed host.
+	u, _ := url.Parse(provider.Host)
+
+	pinned, err := hostguard.New(u.Host)
+	if err != nil {
+		return nil, fmt.Errorf("internal: refusing kubernetes provider %s: %w", provider.Name, err)
+	}
+
+	pinned.HTTPSOnly = true
 
 	// Decode the provider's CA data.
 	cd, err := base64.StdEncoding.DecodeString(provider.CAData)
@@ -80,7 +91,7 @@ func (cc *Controller) KubernetesRestConfig(provider kubernetes.Provider,
 		TLSClientConfig: rest.TLSClientConfig{
 			CAData: cd,
 		},
-		WrapTransport: cc.KubernetesProviderAllowlist.Wrap,
+		WrapTransport: pinned.Wrap,
 	}
 
 	if timeout > 0 {
