@@ -36,11 +36,6 @@ func newRecordingServer(handler http.HandlerFunc) *recordingServer {
 	return rs
 }
 
-func hostOf(s *httptest.Server) string {
-	u, _ := url.Parse(s.URL)
-	return u.Host
-}
-
 var _ = Describe("Allowlist", func() {
 	var (
 		allowlist *Allowlist
@@ -166,7 +161,7 @@ var _ = Describe("Allowlist", func() {
 			})
 			// Loopback test servers are only reachable because the exact
 			// host:port of the allowed server is listed.
-			allowlist, err = New(hostOf(allowed.Server))
+			allowlist, err = New(allowed.Server.Listener.Addr().String())
 			Expect(err).To(BeNil())
 			client = allowlist.NewClient("stored-token")
 		})
@@ -207,7 +202,7 @@ var _ = Describe("Allowlist", func() {
 			rebinding, _ := New("allowed.test")
 			transport := &http.Transport{
 				DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-					return rebinding.DialContext(ctx, network, hostOf(foreign.Server))
+					return rebinding.DialContext(ctx, network, foreign.Server.Listener.Addr().String())
 				},
 			}
 			c := &http.Client{Transport: rebinding.Wrap(transport), CheckRedirect: rebinding.CheckRedirect}

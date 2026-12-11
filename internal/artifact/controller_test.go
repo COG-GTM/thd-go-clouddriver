@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 
@@ -376,7 +375,7 @@ var _ = Describe("Controller", func() {
 					}
 				})
 				dir = writeCredentials(fmt.Sprintf(`{"name": "allowed-git-repo", "types": ["git/repo"], "token": "fake-token", "allowedHosts": ["%s"]}`,
-					hostOfURL(allowed.URL)))
+					allowed.Listener.Addr().String()))
 				accountName = "allowed-git-repo"
 				cc, err = NewCredentialsController(dir)
 				Expect(err).To(BeNil())
@@ -529,11 +528,6 @@ func newCapturingServer(handlers ...http.HandlerFunc) (*httptest.Server, *int, *
 	}))
 
 	return server, requests, auth
-}
-
-func hostOfURL(raw string) string {
-	u, _ := url.Parse(raw)
-	return u.Host
 }
 
 func writeCredentials(content string) string {
