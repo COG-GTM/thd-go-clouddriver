@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"cloud.google.com/go/storage"
 	"github.com/google/go-github/v32/github"
@@ -325,6 +326,29 @@ var _ = Describe("Controller", func() {
 			AfterEach(func() {
 				origin.Close()
 				attacker.Close()
+			})
+
+			It("follows a redirect that only changes the hostname case", func() {
+				same, sameRequests, sameAuth := newCapturingServer(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path != "/ok" {
+						http.Redirect(w, r, "http://LOCALHOST:"+r.Host[strings.LastIndex(r.Host, ":")+1:]+"/ok", http.StatusFound)
+					}
+				})
+				defer same.Close()
+
+				dir = writeCredentials(fmt.Sprintf(`{"name": "ghe-same", "types": ["github/file"], "enterprise": true, "token": "fake-token", "baseURL": "%s"}`,
+					strings.Replace(same.URL, "127.0.0.1", "localhost", 1)))
+				cc, err = NewCredentialsController(dir)
+				Expect(err).To(BeNil())
+				sameClient, err := cc.GitClientForAccountName("ghe-same")
+				Expect(err).To(BeNil())
+
+				req, err := sameClient.NewRequest(http.MethodGet, "repos/o/r/contents/f", nil)
+				Expect(err).To(BeNil())
+				_, err = sameClient.Do(context.Background(), req, nil)
+				Expect(err).To(BeNil())
+				Expect(*sameRequests).To(Equal(2))
+				Expect(*sameAuth).To(Equal("Bearer fake-token"))
 			})
 
 			It("does not follow the redirect or send the token", func() {

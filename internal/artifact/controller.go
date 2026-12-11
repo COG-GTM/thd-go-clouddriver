@@ -158,8 +158,22 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 						tc = oauth2.NewClient(ctx, ts)
 						// Follow redirects only on the original origin, so the token
 						// is never re-sent to another scheme or host.
+						port := func(u *url.URL) string {
+							if p := u.Port(); p != "" {
+								return p
+							}
+
+							if u.Scheme == "https" {
+								return "443"
+							}
+
+							return "80"
+						}
 						tc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-							if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+							orig := via[0].URL
+							if req.URL.Scheme != orig.Scheme ||
+								!strings.EqualFold(req.URL.Hostname(), orig.Hostname()) ||
+								port(req.URL) != port(orig) {
 								return &hostguard.NotAllowedError{
 									Destination: (&url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}).String(),
 									Reason:      "redirect leaves the original origin",
