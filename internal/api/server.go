@@ -12,6 +12,7 @@ const (
 	cacheControlMaxAge30     = 30
 	cacheControlMaxAge60     = 60
 	headerXSpinnakerAccounts = "X-Spinnaker-Accounts"
+	headerXSpinnakerUser     = "X-Spinnaker-User"
 )
 
 // Server hold the gin engine and any clients we need for the API.
@@ -65,7 +66,7 @@ func (s *Server) Setup() {
 
 		// Credentials API controller.
 		api.GET("/credentials", middleware.CacheControl(cacheControlMaxAge60), c.ListCredentials)
-		api.GET("/credentials/:account", c.GetAccountCredentials)
+		api.GET("/credentials/:account", mc.AuthAccount("READ"), c.GetAccountCredentials)
 
 		// Applications API controller.
 		//
@@ -105,23 +106,23 @@ func (s *Server) Setup() {
 		api.DELETE("/applications/:application/jobs/:account/:location/:name", core.DeleteJob)
 
 		// Create a kubernetes operation - deploy/delete/scale manifest.
-		api.POST("/kubernetes/ops", mc.AuthOps(), middleware.TaskID(), c.CreateKubernetesOperation)
+		api.POST("/kubernetes/ops", mc.AuthOps("WRITE"), middleware.TaskID(), c.CreateKubernetesOperation)
 
 		// Manifests API controller.
-		api.GET("/manifests/:account/:location/:kind", c.GetManifest)
-		api.GET("/manifests/:account/:location/:kind/cluster/:application/:cluster", c.ListManifestsByCluster)
-		api.GET("/manifests/:account/:location/:kind/cluster/:application/:cluster/dynamic/:criteria", c.GetManifestByCriteria)
+		api.GET("/manifests/:account/:location/:kind", mc.AuthAccount("READ"), c.GetManifest)
+		api.GET("/manifests/:account/:location/:kind/cluster/:application/:cluster", mc.AuthAccount("READ"), c.ListManifestsByCluster)
+		api.GET("/manifests/:account/:location/:kind/cluster/:application/:cluster/dynamic/:criteria", mc.AuthAccount("READ"), c.GetManifestByCriteria)
 
 		// Instances API controller.
-		api.GET("/instances/:account/:location/:name", c.GetInstance)
-		api.GET("/instances/:account/:location/:name/console", c.GetInstanceConsole)
+		api.GET("/instances/:account/:location/:name", mc.AuthAccount("READ"), c.GetInstance)
+		api.GET("/instances/:account/:location/:name/console", mc.AuthAccount("READ"), c.GetInstanceConsole)
 
 		// Get results for a task triggered in CreateKubernetesOperation.
-		api.GET("/task/:id", c.GetTask)
+		api.GET("/task/:id", mc.AuthTask("READ"), c.GetTask)
 
 		// Generic search endpoint.
 		// https://github.com/spinnaker/clouddriver/blob/0524d08f6bcf775c469a0576a79b2679b5653325/clouddriver-web/src/main/groovy/com/netflix/spinnaker/clouddriver/controllers/SearchController.groovy#L55
-		api.GET("/search", middleware.CacheControl(cacheControlMaxAge30), middleware.Vary(headerXSpinnakerAccounts), c.Search)
+		api.GET("/search", middleware.CacheControl(cacheControlMaxAge30), middleware.Vary(headerXSpinnakerAccounts, headerXSpinnakerUser), mc.AuthAccounts("READ"), c.Search)
 
 		// Not implemented.
 		//
