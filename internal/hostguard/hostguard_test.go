@@ -196,10 +196,10 @@ var _ = Describe("Allowlist", func() {
 			Expect(foreign.requests.Load()).To(BeZero())
 		})
 
-		It("does not echo the redirect target's query string in the error", func() {
+		It("does not echo the redirect target's path or query string in the error", func() {
 			allowed.Close()
 			allowed = newRecordingServer(func(w http.ResponseWriter, r *http.Request) {
-				http.Redirect(w, r, foreign.URL+"/file?X-Amz-Signature=secret-sig#frag", http.StatusFound)
+				http.Redirect(w, r, foreign.URL+"/private-bucket/file?X-Amz-Signature=secret-sig#frag", http.StatusFound)
 			})
 			allowlist, err = New(allowed.Server.Listener.Addr().String())
 			Expect(err).To(BeNil())
@@ -208,6 +208,7 @@ var _ = Describe("Allowlist", func() {
 			Expect(errors.As(err, &nae)).To(BeTrue())
 			Expect(nae.Error()).ToNot(ContainSubstring("secret-sig"))
 			Expect(nae.Error()).ToNot(ContainSubstring("frag"))
+			Expect(nae.Error()).ToNot(ContainSubstring("private-bucket"))
 		})
 
 		It("refuses to dial internal addresses an allowed name resolves to", func() {
