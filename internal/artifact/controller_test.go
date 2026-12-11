@@ -304,6 +304,41 @@ var _ = Describe("Controller", func() {
 				Expect(gitClient).ToNot(BeNil())
 			})
 		})
+
+		When("the base URL redirects to another origin", func() {
+			var origin, attacker *httptest.Server
+			var originRequests, attackerRequests *int
+			var attackerAuth *string
+
+			BeforeEach(func() {
+				attacker, attackerRequests, attackerAuth = newCapturingServer()
+				origin, originRequests, _ = newCapturingServer(func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, attacker.URL+"/stolen", http.StatusFound)
+				})
+				dir = writeCredentials(fmt.Sprintf(`{"name": "ghe-file", "types": ["github/file"], "enterprise": true, "token": "fake-token", "baseURL": "%s"}`,
+					origin.URL))
+				accountName = "ghe-file"
+				cc, err = NewCredentialsController(dir)
+				Expect(err).To(BeNil())
+			})
+
+			AfterEach(func() {
+				origin.Close()
+				attacker.Close()
+			})
+
+			It("does not follow the redirect or send the token", func() {
+				req, err := gitClient.NewRequest(http.MethodGet, "repos/o/r/contents/f", nil)
+				Expect(err).To(BeNil())
+				_, err = gitClient.Do(context.Background(), req, nil)
+				Expect(err).ToNot(BeNil())
+				var nae *hostguard.NotAllowedError
+				Expect(errors.As(err, &nae)).To(BeTrue())
+				Expect(*originRequests).To(Equal(1))
+				Expect(*attackerRequests).To(BeZero())
+				Expect(*attackerAuth).To(BeEmpty())
+			})
+		})
 	})
 
 	Describe("#GitRepoClientForAccountName", func() {

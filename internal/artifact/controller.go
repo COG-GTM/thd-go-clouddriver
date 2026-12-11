@@ -3,6 +3,7 @@ package artifact
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -155,6 +156,22 @@ func NewCredentialsController(dir string) (CredentialsController, error) {
 							&oauth2.Token{AccessToken: ac.Token},
 						)
 						tc = oauth2.NewClient(ctx, ts)
+						// Follow redirects only on the original origin, so the token
+						// is never re-sent to another scheme or host.
+						tc.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+							if req.URL.Scheme != via[0].URL.Scheme || req.URL.Host != via[0].URL.Host {
+								return &hostguard.NotAllowedError{
+									Destination: (&url.URL{Scheme: req.URL.Scheme, Host: req.URL.Host}).String(),
+									Reason:      "redirect leaves the original origin",
+								}
+							}
+
+							if len(via) >= 10 {
+								return errors.New("stopped after 10 redirects")
+							}
+
+							return nil
+						}
 					}
 
 					if ac.Enterprise {
