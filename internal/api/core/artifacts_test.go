@@ -350,7 +350,27 @@ var _ = Describe("Artifacts", func() {
 				It("returns bad request without sending the token elsewhere", func() {
 					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
 					ce := getClouddriverError()
-					Expect(ce.Message).To(ContainSubstring("is not the base URL host"))
+					Expect(ce.Message).To(ContainSubstring("is not the base URL"))
+				})
+			})
+
+			When("the reference switches scheme on the base URL host", func() {
+				BeforeEach(func() {
+					other := "https"
+					if fakeGithubClient.BaseURL.Scheme == "https" {
+						other = "http"
+					}
+
+					body = &bytes.Buffer{}
+					body.Write([]byte(fmt.Sprintf(payloadRequestFetchGithubFileArtifact,
+						fakeGithubClient.BaseURL.String()+other+"://"+fakeGithubClient.BaseURL.Host)))
+					createRequest(http.MethodPut)
+				})
+
+				It("returns bad request without sending the token", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not the base URL"))
 				})
 			})
 
