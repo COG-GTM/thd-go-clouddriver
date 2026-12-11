@@ -107,6 +107,18 @@ curl localhost:7002/credentials | jq
 | `DB_USER`                          |                Used to connect to MySQL database.                |             If not set will default to local SQLite database. |               |
 | `VERBOSE_REQUEST_LOGGING`          |              Logs all incoming request information.              |            Should only be used in non-production for testing. |       `false` |
 
+#### Artifact account destinations
+
+`git/repo` and `http/file` artifact accounts only fetch from the host of their `baseURL` plus any `allowedHosts` entries (same format as `KUBERNETES_PROVIDER_ALLOWED_HOSTS`). Requests elsewhere, to loopback/private/link-local/metadata addresses not explicitly listed, or redirected off those hosts are refused with `400` and no credentials are sent. Guarded clients connect directly and do not use `HTTP(S)_PROXY`.
+
+- `http/file` accounts with neither setting refuse every fetch.
+- `git/repo` accounts with neither setting may only reach `github.com` and `codeload.github.com`; set `baseURL` or `allowedHosts` for GitHub Enterprise or other Git servers.
+
+```json
+{ "name": "git-repo", "types": ["git/repo"], "token": "...", "baseURL": "https://github.example.com" }
+{ "name": "http", "types": ["http/file"], "allowedHosts": ["files.example.com", "*.cdn.example.com"] }
+```
+
 ### MySQL Indexes and Cleanup
 
 Go Clouddriver stores all deployed resource requests in its `kubernetes_resources` table, which needs to be cleaned up periodically. It also requires a few indexes
