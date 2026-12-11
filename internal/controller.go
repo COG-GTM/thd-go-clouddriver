@@ -3,6 +3,7 @@ package internal
 import (
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/url"
 	"time"
 
@@ -65,7 +66,12 @@ func (cc *Controller) KubernetesRestConfig(provider kubernetes.Provider,
 	// token never reaches another allowed host.
 	u, _ := url.Parse(provider.Host)
 
-	pinned, err := hostguard.New(u.Host)
+	port := u.Port()
+	if port == "" {
+		port = "443"
+	}
+
+	pinned, err := hostguard.New(net.JoinHostPort(u.Hostname(), port))
 	if err != nil {
 		return nil, fmt.Errorf("internal: refusing kubernetes provider %s: %w", provider.Name, err)
 	}
