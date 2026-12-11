@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/google/go-github/v32/github"
 	"github.com/homedepot/go-clouddriver/internal/helm"
 	"github.com/homedepot/go-clouddriver/internal/hostguard"
 	. "github.com/onsi/ginkgo/v2"
@@ -354,6 +355,26 @@ var _ = Describe("Artifacts", func() {
 				})
 			})
 
+			When("a redirect off the base URL origin is refused", func() {
+				BeforeEach(func() {
+					client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
+						return &hostguard.NotAllowedError{Destination: "https://attacker.example.com", Reason: "redirect leaves the original origin"}
+					}}
+					gc, err := github.NewEnterpriseClient(fakeGithubServer.URL(), fakeGithubServer.URL(), client)
+					Expect(err).To(BeNil())
+					fakeArtifactCredentialsController.GitClientForAccountNameReturns(gc, nil)
+					fakeGithubServer.AppendHandlers(ghttp.RespondWith(http.StatusFound, nil,
+						http.Header{"Location": {"https://attacker.example.com/file?X-Amz-Signature=secret-sig"}}))
+				})
+
+				It("returns bad request without the signed URL", func() {
+					Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+					ce := getClouddriverError()
+					Expect(ce.Message).To(ContainSubstring("is not allowed"))
+					Expect(ce.Message).ToNot(ContainSubstring("secret-sig"))
+				})
+			})
+
 			When("the reference switches scheme on the base URL host", func() {
 				BeforeEach(func() {
 					other := "https"
@@ -435,7 +456,7 @@ var _ = Describe("Artifacts", func() {
 					Expect(res.StatusCode).To(Equal(http.StatusInternalServerError))
 					ce := getClouddriverError()
 					Expect(ce.Error).To(HavePrefix("Internal Server Error"))
-					Expect(ce.Message).To(Equal(fmt.Sprintf(`Get "%s/api/v3/repos/homedepot/kubernetes-engine-samples/contents/hello-app/manifests/helloweb-deployment.yaml?ref=master": dial tcp %s: connect: connection refused`, url, addr)))
+					Expect(ce.Message).To(Equal(fmt.Sprintf(`Get "%s/api/v3/repos/homedepot/kubernetes-engine-samples/contents/hello-app/manifests/helloweb-deployment.yaml": dial tcp %s: connect: connection refused`, url, addr)))
 					Expect(ce.Status).To(Equal(http.StatusInternalServerError))
 				})
 			})

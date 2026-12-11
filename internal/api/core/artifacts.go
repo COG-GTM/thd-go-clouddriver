@@ -222,7 +222,7 @@ func (cc *Controller) GetArtifact(c *gin.Context) {
 
 		_, err = gc.Do(c, req, &buf)
 		if err != nil {
-			clouddriver.Error(c, http.StatusInternalServerError, err)
+			fetchError(c, err)
 			return
 		}
 
