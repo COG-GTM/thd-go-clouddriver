@@ -22,6 +22,7 @@ var (
 	thisNet   = mustCIDR("0.0.0.0/8")
 	nat64Net  = mustCIDR("64:ff9b::/96")
 	awsIPv6MD = net.ParseIP("fd00:ec2::254")
+	alibabaMD = net.ParseIP("100.100.100.200").To4()
 
 	// Hostnames that always refer to the local machine or a cloud metadata service.
 	blockedNames = []string{"localhost", "metadata", "metadata.google.internal"}
@@ -211,7 +212,7 @@ func (a *Allowlist) CheckIP(ip net.IP) error {
 
 	if ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || thisNet.Contains(ip) ||
-		ip.Equal(net.IPv4bcast) || ip.Equal(awsIPv6MD) {
+		ip.Equal(net.IPv4bcast) || ip.Equal(awsIPv6MD) || ip.Equal(alibabaMD) {
 		return fmt.Errorf("address %s is link-local, metadata, unspecified or multicast", ip)
 	}
 

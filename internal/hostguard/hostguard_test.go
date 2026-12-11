@@ -132,6 +132,12 @@ var _ = Describe("Allowlist", func() {
 			u, _ := url.Parse("http://169.254.169.254/")
 			Expect(allowlist.CheckURL(u)).ToNot(Succeed())
 		})
+
+		It("never allows Alibaba Cloud metadata even when a CIDR covers it", func() {
+			allowlist, _ = New("100.64.0.0/10")
+			Expect(allowlist.CheckIP(net.ParseIP("100.100.100.201"))).To(Succeed())
+			Expect(allowlist.CheckIP(net.ParseIP("100.100.100.200"))).ToNot(Succeed())
+		})
 	})
 
 	Describe("#CheckIP", func() {
