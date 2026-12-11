@@ -196,6 +196,19 @@ var _ = Describe("Allowlist", func() {
 			Expect(foreign.requests.Load()).To(BeZero())
 		})
 
+		It("does not echo the redirect target's query string in the error", func() {
+			allowed.Close()
+			allowed = newRecordingServer(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, foreign.URL+"/file?X-Amz-Signature=secret-sig#frag", http.StatusFound)
+			})
+			allowlist, err = New(allowed.Server.Listener.Addr().String())
+			Expect(err).To(BeNil())
+			_, err := allowlist.NewClient("").Get(allowed.URL + "/redirect")
+			Expect(err).ToNot(BeNil())
+			Expect(err.Error()).ToNot(ContainSubstring("secret-sig"))
+			Expect(err.Error()).ToNot(ContainSubstring("frag"))
+		})
+
 		It("refuses to dial internal addresses an allowed name resolves to", func() {
 			// "allowed.test" is allowlisted by name, but the dialer still
 			// refuses loopback addresses that are not explicitly listed.

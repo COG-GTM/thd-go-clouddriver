@@ -119,7 +119,10 @@ func (a *Allowlist) CheckURL(u *url.URL) error {
 		return &NotAllowedError{Reason: "missing URL"}
 	}
 
-	dest := u.Redacted()
+	// Drop the query and fragment, which may carry signed-URL credentials.
+	redacted := *u
+	redacted.RawQuery, redacted.Fragment, redacted.RawFragment = "", "", ""
+	dest := redacted.Redacted()
 	deny := func(reason string) error { return &NotAllowedError{Destination: dest, Reason: reason} }
 
 	if a.Empty() {
